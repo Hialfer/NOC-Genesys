@@ -1,0 +1,118 @@
+import type { Request, Response, NextFunction } from "express";
+import { AppError } from "../errors/app-error.js";
+import { listCertificateAuthorities } from "../services/genesys-certificate-service.js";
+import { listDataActions } from "../services/genesys-data-actions-service.js";
+import { listGenesysTrunksWithSrtp } from "../services/genesys-trunk-service.js";
+import { getMonitoringSnapshot } from "../services/monitoring-service.js";
+import { diagnoseConversation, getRunbooks } from "../services/noc-support-service.js";
+import { listOrganizations } from "../services/organization-service.js";
+import { getWallboardCards } from "../services/wallboard-service.js";
+
+export async function getOrganizations(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const search = typeof req.query.search === "string" ? req.query.search : undefined;
+    const region = typeof req.query.region === "string" ? req.query.region : undefined;
+    const organizations = await listOrganizations({ search, region });
+    res.json({ data: organizations, count: organizations.length });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function getWallboard(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const force = req.query.force === "1";
+    const { cards, cached } = await getWallboardCards(force);
+    res.json({ data: cards, count: cards.length, cached });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function getOrganizationMonitoring(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const id = req.params.id;
+    if (typeof id !== "string" || !id.trim()) {
+      throw new AppError("El identificador de organización es inválido.", 400, "INVALID_ORGANIZATION_ID");
+    }
+    const snapshot = await getMonitoringSnapshot(id);
+    res.json({ data: snapshot });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function getTrunksSrtpCiphers(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const organizationId = req.query.organizationId;
+    if (typeof organizationId !== "string" || !organizationId.trim()) {
+      throw new AppError("Se requiere organizationId.", 400, "ORGANIZATION_ID_REQUIRED");
+    }
+
+    const trunkId = typeof req.params.trunkId === "string" ? req.params.trunkId : undefined;
+    const trunks = await listGenesysTrunksWithSrtp(organizationId, trunkId);
+    res.json({
+      data: trunkId ? (trunks[0] ?? null) : trunks,
+      count: trunkId ? (trunks[0] ? 1 : 0) : trunks.length
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function getCertificates(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const organizationId = req.query.organizationId;
+    if (typeof organizationId !== "string" || !organizationId.trim()) {
+      throw new AppError("Se requiere organizationId.", 400, "ORGANIZATION_ID_REQUIRED");
+    }
+    const certificates = await listCertificateAuthorities(organizationId);
+    res.json({ data: certificates, count: certificates.length });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function getDataActions(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const organizationId = req.query.organizationId;
+    if (typeof organizationId !== "string" || !organizationId.trim()) {
+      throw new AppError("Se requiere organizationId.", 400, "ORGANIZATION_ID_REQUIRED");
+    }
+    res.json({ data: await listDataActions(organizationId) });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function getOrganizationRunbooks(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const organizationId = req.params.id;
+    if (typeof organizationId !== "string" || !organizationId.trim()) {
+      throw new AppError("Organización inválida.", 400, "ORGANIZATION_ID_REQUIRED");
+    }
+    res.json({ data: await getRunbooks(organizationId) });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function diagnoseOrganizationConversation(
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  try {
+    const organizationId = req.params.id;
+    const conversationId = req.query.conversationId;
+    if (typeof organizationId !== "string" || !organizationId.trim()) {
+      throw new AppError("Organización inválida.", 400, "ORGANIZATION_ID_REQUIRED");
+    }
+    if (typeof conversationId !== "string" || !conversationId.trim()) {
+      throw new AppError("Se requiere conversationId.", 400, "CONVERSATION_ID_REQUIRED");
+    }
+    res.json({ data: await diagnoseConversation(organizationId, conversationId.trim()) });
+  } catch (error) {
+    next(error);
+  }
+}

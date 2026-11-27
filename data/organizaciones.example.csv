@@ -1,0 +1,5 @@
+id,nombre,region,ambiente,estadoBase,notas
+acme-us-prod,Acme Contact Center,us-east-1,Producción,Operativo,Operación principal de atención al cliente
+contoso-sa-prod,Contoso Latinoamérica,sa-east-1,Producción,Operativo,Tráfico de voz y canales digitales
+fabrikam-eu-qa,Fabrikam Europa,eu-west-1,QA,Degradado,Entorno de pruebas
+northwind-us-dr,Northwind Contingencia,us-east-1,Contingencia,Operativo,Sitio alterno de recuperación

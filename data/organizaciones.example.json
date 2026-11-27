@@ -1,0 +1,33 @@
+[
+  {
+    "id": "acme-us-prod",
+    "nombre": "Acme Contact Center",
+    "region": "us-east-1",
+    "ambiente": "Producción",
+    "estadoBase": "Operativo",
+    "notas": "Operación principal de atención al cliente."
+  },
+  {
+    "id": "contoso-sa-prod",
+    "nombre": "Contoso Latinoamérica",
+    "region": "sa-east-1",
+    "ambiente": "Producción",
+    "estadoBase": "Operativo",
+    "notas": "Tráfico de voz y canales digitales."
+  },
+  {
+    "id": "fabrikam-eu-qa",
+    "nombre": "Fabrikam Europa",
+    "region": "eu-west-1",
+    "entorno": "QA",
+    "estadoBase": "Degradado",
+    "notas": "Entorno de pruebas; métricas de monitoreo simuladas."
+  },
+  {
+    "id": "northwind-us-dr",
+    "nombre": "Northwind Contingencia",
+    "region": "us-east-1",
+    "ambiente": "Contingencia",
+    "notas": "Sitio alterno de recuperación."
+  }
+]

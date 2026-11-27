@@ -1,0 +1,133 @@
+<script setup lang="ts">
+import { computed } from "vue";
+import { Activity, AudioLines, Clock3, Headphones, Network, ShieldCheck, Users } from "@lucide/vue";
+import type { MonitoringSnapshot } from "../../types";
+import { formatWait } from "../../utils/formatters";
+import MetricCard from "../MetricCard.vue";
+import StatusBadge from "../StatusBadge.vue";
+
+const props = defineProps<{
+  snapshot: MonitoringSnapshot;
+  activeAlertsCount: number;
+}>();
+
+const emit = defineEmits<{
+  navigate: [tab: string];
+}>();
+
+const agentsTotal = computed(() => {
+  const agents = props.snapshot.summary.agents;
+  return agents.available + agents.onCall + agents.onBreak + agents.acw;
+});
+
+const healthRingStyle = computed(() => {
+  const sla = props.snapshot.summary.slaPercent;
+  const pct = sla === null ? 0 : Math.min(100, Math.max(0, sla));
+  const color =
+    props.snapshot.overallStatus === "Crítico"
+      ? "var(--red)"
+      : props.snapshot.overallStatus === "Degradado"
+        ? "var(--amber)"
+        : "var(--green)";
+  return {
+    background: `conic-gradient(${color} 0 ${pct}%, #253440 ${pct}% 100%)`
+  };
+});
+</script>
+
+<template>
+  <div class="section-title">
+    <div><span class="eyebrow">CONTACT CENTER</span><h2>Resumen operativo</h2></div>
+    <span class="sample-note"><span class="live-pulse"></span> Datos reales de Genesys Cloud</span>
+  </div>
+  <div class="metrics-grid">
+    <MetricCard label="Llamadas en espera" :value="snapshot.summary.waitingInteractions" :icon="Headphones" />
+    <MetricCard label="Espera máxima actual" :value="formatWait(snapshot.summary.maxWaitSeconds)" :icon="Clock3" tone="amber" />
+    <MetricCard label="Entrantes activas" :value="snapshot.summary.inboundRealTimeCalls ?? 'Sin datos'" :icon="Headphones" tone="green" />
+    <MetricCard label="Salientes activas" :value="snapshot.summary.outboundRealTimeCalls ?? 'Sin datos'" :icon="Activity" tone="cyan" />
+    <MetricCard
+      label="Nivel de servicio"
+      :value="snapshot.summary.slaPercent === null ? 'Sin datos' : snapshot.summary.slaPercent"
+      :unit="snapshot.summary.slaPercent === null ? undefined : '%'"
+      :icon="ShieldCheck"
+      tone="green"
+    />
+    <MetricCard
+      label="Agentes activos"
+      :value="agentsTotal"
+      :detail="`${snapshot.summary.agents.available} disponibles`"
+      :icon="Users"
+    />
+  </div>
+  <div class="content-grid">
+    <article class="panel">
+      <div class="panel-heading"><div><span class="eyebrow">DISTRIBUCIÓN</span><h3>Estado de agentes</h3></div><Users :size="18" /></div>
+      <div class="agent-list">
+        <div class="agent-row"><span><i class="legend-dot green"></i>Disponibles</span><strong>{{ snapshot.summary.agents.available }}</strong></div>
+        <div class="agent-row"><span><i class="legend-dot cyan"></i>En llamada</span><strong>{{ snapshot.summary.agents.onCall }}</strong></div>
+        <div class="agent-row"><span><i class="legend-dot amber"></i>En pausa</span><strong>{{ snapshot.summary.agents.onBreak }}</strong></div>
+        <div class="agent-row"><span><i class="legend-dot violet"></i>ACW</span><strong>{{ snapshot.summary.agents.acw }}</strong></div>
+      </div>
+      <div class="agent-bar">
+        <span class="bar-green" :style="{ width: agentsTotal ? `${(snapshot.summary.agents.available / agentsTotal) * 100}%` : '0%' }"></span>
+        <span class="bar-cyan" :style="{ width: agentsTotal ? `${(snapshot.summary.agents.onCall / agentsTotal) * 100}%` : '0%' }"></span>
+        <span class="bar-amber" :style="{ width: agentsTotal ? `${(snapshot.summary.agents.onBreak / agentsTotal) * 100}%` : '0%' }"></span>
+        <span class="bar-violet" :style="{ width: agentsTotal ? `${(snapshot.summary.agents.acw / agentsTotal) * 100}%` : '0%' }"></span>
+      </div>
+    </article>
+    <article class="panel">
+      <div class="panel-heading"><div><span class="eyebrow">SERVICIO</span><h3>Salud de la plataforma</h3></div><Activity :size="18" /></div>
+      <div class="health-overview">
+        <div class="health-ring" :style="healthRingStyle">
+          <span>
+            <strong>{{ snapshot.summary.slaPercent ?? "—" }}</strong>
+            <small>{{ snapshot.summary.slaPercent === null ? "Sin datos" : "% SLA" }}</small>
+          </span>
+        </div>
+        <div class="health-copy">
+          <StatusBadge :status="snapshot.overallStatus" />
+          <p>Visibilidad consolidada de colas, telefonía e integraciones.</p>
+          <small>{{ activeAlertsCount }} alertas sin revisar</small>
+        </div>
+      </div>
+    </article>
+  </div>
+  <article class="panel table-panel full-panel">
+    <div class="panel-heading"><div><span class="eyebrow">COLAS · DIAGNÓSTICO RÁPIDO</span><h3>Colas críticas</h3></div><Headphones :size="18" /></div>
+    <div v-if="!snapshot.criticalQueues.length" class="table-message">No hay colas críticas reportadas o la observación no devolvió datos.</div>
+    <div v-else class="data-table critical-queues-table">
+      <div class="table-head"><span>Cola</span><span>Esperando</span><span>EWT</span><span>SLA</span><span>Agentes disponible / llamada / pausa / ACW</span></div>
+      <div v-for="queue in snapshot.criticalQueues" :key="queue.queueId" class="table-row">
+        <strong>{{ queue.name }}</strong>
+        <span>{{ queue.waiting }}</span>
+        <span>{{ formatWait(queue.longestWaitingSeconds) }}</span>
+        <span>{{ queue.slaPercent === null ? "Sin datos" : `${queue.slaPercent}%` }}</span>
+        <span>{{ queue.availableAgents }} / {{ queue.interactingAgents }} / {{ queue.onBreakAgents }} / {{ queue.acwAgents }}</span>
+      </div>
+    </div>
+  </article>
+  <div class="section-title lower-title">
+    <div><span class="eyebrow">INFRAESTRUCTURA</span><h2>Telefonía e integraciones</h2></div>
+    <button class="text-button" @click="emit('navigate', 'Telefonía y red')">Ver detalle <span>→</span></button>
+  </div>
+  <div class="content-grid">
+    <article class="panel compact-panel">
+      <div class="panel-heading"><div><span class="eyebrow">VOZ</span><h3>Calidad de audio</h3></div><AudioLines :size="18" /></div>
+      <div class="quality-stats">
+        <div><strong>{{ snapshot.telephony.mosAverage == null ? "Sin datos" : snapshot.telephony.mosAverage }}</strong><span>MOS promedio</span></div>
+        <div><strong>{{ snapshot.telephony.latencyMs == null ? "Sin datos" : `${snapshot.telephony.latencyMs} ms` }}</strong><span>Latencia</span></div>
+        <div><strong>{{ snapshot.telephony.jitterMs == null ? "N/D vía API" : `${snapshot.telephony.jitterMs} ms` }}</strong><span>Jitter</span></div>
+        <div><strong>{{ snapshot.telephony.packetLossPercent == null ? "N/D vía API" : `${snapshot.telephony.packetLossPercent}%` }}</strong><span>Pérdida de paquetes</span></div>
+      </div>
+    </article>
+    <article class="panel compact-panel">
+      <div class="panel-heading"><div><span class="eyebrow">APIS</span><h3>Integraciones</h3></div><Network :size="18" /></div>
+      <div class="integration-summary">
+        <div v-for="service in snapshot.integrations.services" :key="service.name">
+          <span>{{ service.name }}</span>
+          <StatusBadge :status="service.status" />
+        </div>
+      </div>
+    </article>
+  </div>
+</template>

@@ -1,0 +1,132 @@
+import type {
+  CertificateAuthority,
+  ConversationDiagnosis,
+  DataActionsData,
+  MonitoringSnapshot,
+  Organization,
+  RunbooksData,
+  SrtpCipherTrunk,
+  WallboardCard
+} from "./types";
+
+interface ApiErrorBody {
+  error?: { code?: string; message?: string };
+}
+
+let memoryApiToken = "";
+
+export function setApiToken(token: string): void {
+  memoryApiToken = token.trim();
+}
+
+export function getApiToken(): string {
+  return memoryApiToken;
+}
+
+async function request<T>(url: string, signal?: AbortSignal): Promise<T> {
+  let response: Response;
+  const headers: Record<string, string> = {};
+  if (memoryApiToken) {
+    headers.Authorization = `Bearer ${memoryApiToken}`;
+  }
+
+  try {
+    response = await fetch(url, { headers, signal });
+  } catch (error) {
+    if (error instanceof DOMException && error.name === "AbortError") {
+      throw error;
+    }
+    throw new Error("No se pudo conectar con el backend. Verifica que la API esté iniciada.");
+  }
+
+  if (!response.ok) {
+    const body = (await response.json().catch(() => ({}))) as ApiErrorBody;
+    throw new Error(body.error?.message ?? `La solicitud falló (HTTP ${response.status}).`);
+  }
+  return response.json() as Promise<T>;
+}
+
+export async function fetchOrganizations(signal?: AbortSignal): Promise<Organization[]> {
+  const result = await request<{ data: Organization[] }>("/api/organizaciones", signal);
+  return result.data;
+}
+
+export async function fetchWallboard(force = false, signal?: AbortSignal): Promise<WallboardCard[]> {
+  const result = await request<{ data: WallboardCard[] }>(
+    `/api/wallboard${force ? "?force=1" : ""}`,
+    signal
+  );
+  return result.data;
+}
+
+export async function fetchMonitoring(
+  organizationId: string,
+  signal?: AbortSignal
+): Promise<MonitoringSnapshot> {
+  const result = await request<{ data: MonitoringSnapshot }>(
+    `/api/organizaciones/${encodeURIComponent(organizationId)}/monitoreo`,
+    signal
+  );
+  return result.data;
+}
+
+export async function checkHealth(signal?: AbortSignal): Promise<boolean> {
+  const result = await request<{ status: string }>("/api/health", signal);
+  return result.status === "ok";
+}
+
+export async function fetchSrtpCipherTrunks(
+  organizationId: string,
+  signal?: AbortSignal
+): Promise<SrtpCipherTrunk[]> {
+  const result = await request<{ data: SrtpCipherTrunk[] }>(
+    `/api/trunks/srtp-ciphers?organizationId=${encodeURIComponent(organizationId)}`,
+    signal
+  );
+  return result.data;
+}
+
+export async function fetchCertificateAuthorities(
+  organizationId: string,
+  signal?: AbortSignal
+): Promise<CertificateAuthority[]> {
+  const result = await request<{ data: CertificateAuthority[] }>(
+    `/api/certificates?organizationId=${encodeURIComponent(organizationId)}`,
+    signal
+  );
+  return result.data;
+}
+
+export async function fetchDataActions(
+  organizationId: string,
+  signal?: AbortSignal
+): Promise<DataActionsData> {
+  const result = await request<{ data: DataActionsData }>(
+    `/api/data-actions?organizationId=${encodeURIComponent(organizationId)}`,
+    signal
+  );
+  return result.data;
+}
+
+export async function fetchRunbooks(
+  organizationId: string,
+  signal?: AbortSignal
+): Promise<RunbooksData> {
+  const result = await request<{ data: RunbooksData }>(
+    `/api/organizaciones/${encodeURIComponent(organizationId)}/runbooks`,
+    signal
+  );
+  return result.data;
+}
+
+export async function diagnoseConversation(
+  organizationId: string,
+  conversationId: string,
+  signal?: AbortSignal
+): Promise<ConversationDiagnosis> {
+  const result = await request<{ data: ConversationDiagnosis }>(
+    `/api/organizaciones/${encodeURIComponent(organizationId)}/diagnostico?conversationId=${encodeURIComponent(conversationId)}`,
+    signal
+  );
+  return result.data;
+}

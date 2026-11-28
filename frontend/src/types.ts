@@ -48,6 +48,20 @@ export interface RunbooksData {
   };
 }
 
+export interface SipTraceMessage {
+  id: string;
+  method: string;
+  label: string;
+  isResponse: boolean;
+  direction: "inbound_to_genesys" | "outbound_from_genesys";
+  fromUser: string | null;
+  toUser: string | null;
+  ruri: string | null;
+  callId: string | null;
+  cseq: string | null;
+  userAgent: string | null;
+}
+
 export interface ConversationDiagnosis {
   conversationId: string;
   source: "Genesys Cloud";
@@ -90,6 +104,11 @@ export interface ConversationDiagnosis {
     reason: string | null;
     sipCode: number | null;
     party: string | null;
+  };
+  sipTrace?: {
+    available: boolean;
+    error: string | null;
+    messages: SipTraceMessage[];
   };
   rawAvailable: boolean;
 }

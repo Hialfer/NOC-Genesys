@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { AudioLines, Users } from "@lucide/vue";
-import type { ConversationDiagnosis } from "../../types";
+import { computed } from "vue";
+import { AudioLines, GitCommitHorizontal, Users } from "@lucide/vue";
+import type { ConversationDiagnosis, SipTraceMessage } from "../../types";
 import { formatDateTimeMedium, formatTimeSeconds, formatWait } from "../../utils/formatters";
 
-defineProps<{
+const props = defineProps<{
   conversationId: string;
   diagnosis: ConversationDiagnosis | null;
   loading: boolean;
@@ -14,6 +15,40 @@ const emit = defineEmits<{
   "update:conversationId": [value: string];
   diagnose: [];
 }>();
+
+const sipMessages = computed(() => props.diagnosis?.sipTrace?.messages ?? []);
+
+const externalEndpointLabel = computed(() => {
+  const firstExternal = sipMessages.value.find(
+    (msg) => msg.direction === "inbound_to_genesys" && msg.userAgent
+  );
+  if (firstExternal?.userAgent) return firstExternal.userAgent;
+  const firstFrom = sipMessages.value.find((msg) => msg.fromUser)?.fromUser;
+  return firstFrom ? `Externo (${firstFrom})` : "Origen / SBC Externo";
+});
+
+const genesysEndpointLabel = computed(() => {
+  const firstGenesys = sipMessages.value.find(
+    (msg) => msg.direction === "outbound_from_genesys" && msg.userAgent
+  );
+  const firstDomain = sipMessages.value
+    .map((msg) => msg.ruri?.split("@")[1])
+    .find((domain) => domain && /pure\.cloud|mypurecloud|genesys/i.test(domain));
+  if (firstDomain && firstGenesys?.userAgent) return `${firstGenesys.userAgent} · ${firstDomain}`;
+  return firstGenesys?.userAgent ?? firstDomain ?? "Genesys Cloud SIP";
+});
+
+const sipCallIds = computed(() =>
+  [...new Set(sipMessages.value.map((msg) => msg.callId).filter((id): id is string => Boolean(id)))]
+);
+
+function sipToneClass(msg: SipTraceMessage): string {
+  if (/^[456]\d{2}$/.test(msg.method)) return "sip-tone-error";
+  if (msg.method === "200" || msg.method === "202") return "sip-tone-ok";
+  if (msg.method === "BYE" || msg.method === "CANCEL") return "sip-tone-warn";
+  if (msg.isResponse) return "sip-tone-info";
+  return "sip-tone-req";
+}
 </script>
 
 <template>
@@ -51,6 +86,63 @@ const emit = defineEmits<{
         <span>Participantes</span>
         <strong>{{ diagnosis.participants.map((p) => `${p.name} (${p.type})`).join(", ") || "Sin datos" }}</strong>
       </div>
+    </div>
+    <div v-if="diagnosis" class="diagnosis-sip-panel">
+      <article class="panel">
+        <div class="panel-heading">
+          <div>
+            <span class="eyebrow">PCAP · SIP TRACE REAL</span>
+            <h3>Diagrama de flujo SIP ({{ sipMessages.length }} mensajes)</h3>
+          </div>
+          <GitCommitHorizontal :size="18" />
+        </div>
+
+        <div v-if="diagnosis.sipTrace && !diagnosis.sipTrace.available" class="table-message table-error">
+          {{ diagnosis.sipTrace.error ?? "No se pudieron obtener las trazas SIP para esta conversación." }}
+        </div>
+        <div v-else-if="!sipMessages.length" class="table-message">
+          No hay paquetes SIP registrados en Genesys Cloud para esta conversación.
+        </div>
+        <div v-else class="sip-ladder">
+          <div v-if="sipCallIds.length" class="sip-callids">
+            <span v-for="cid in sipCallIds" :key="cid" class="cipher-chip">Call-ID: {{ cid }}</span>
+          </div>
+          <div class="sip-endpoints">
+            <div class="sip-node">
+              <span class="eyebrow">ORIGEN / SBC</span>
+              <strong>{{ externalEndpointLabel }}</strong>
+            </div>
+            <div class="sip-node sip-node-right">
+              <span class="eyebrow">GENESYS CLOUD</span>
+              <strong>{{ genesysEndpointLabel }}</strong>
+            </div>
+          </div>
+
+          <div class="sip-rows">
+            <div
+              v-for="(msg, index) in sipMessages"
+              :key="`${msg.id}-${index}`"
+              class="sip-row"
+              :class="msg.direction === 'inbound_to_genesys' ? 'dir-right' : 'dir-left'"
+            >
+              <div class="sip-seq">#{{ index + 1 }}</div>
+              <div class="sip-lane">
+                <div class="sip-arrow-line" :class="sipToneClass(msg)">
+                  <span class="sip-method-pill" :class="sipToneClass(msg)">{{ msg.label }}</span>
+                  <span class="sip-arrow-shaft"></span>
+                  <span class="sip-arrow-head">{{ msg.direction === "inbound_to_genesys" ? "▶" : "◀" }}</span>
+                </div>
+                <div class="sip-meta">
+                  <span v-if="msg.cseq">CSeq: {{ msg.cseq }}</span>
+                  <span v-if="msg.fromUser || msg.toUser">{{ msg.fromUser ?? "—" }} → {{ msg.toUser ?? "—" }}</span>
+                  <span v-if="msg.ruri">R-URI: {{ msg.ruri }}</span>
+                  <span v-if="msg.userAgent">UA: {{ msg.userAgent }}</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </article>
     </div>
     <div v-if="diagnosis" class="diagnosis-details">
       <article class="panel">

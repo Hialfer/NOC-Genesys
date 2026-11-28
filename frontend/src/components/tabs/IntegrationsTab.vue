@@ -135,10 +135,10 @@ function formatValidity(seconds: number | null): string {
 
 <template>
   <div class="section-title"><div><span class="eyebrow">DATA ACTIONS · TELEMETRÍA · MÉTRICAS DEL DÍA</span><h2>APIs e integraciones</h2></div></div>
-    <div v-if="dataStale" class="data-stale-warning" style="color: #b71c1c; background:#ffebee; padding:8px; margin-bottom:8px; border-radius:4px; display:flex; align-items:center;">
-      <AlertTriangle size="18" style="margin-right:6px;" />
-      <span>Los datos pueden estar desactualizados (última actualización hace más de 5 minutos).</span>
-    </div>
+  <div v-if="dataStale" class="data-stale-warning" style="color: #b71c1c; background:#ffebee; padding:8px; margin-bottom:8px; border-radius:4px; display:flex; align-items:center;">
+    <AlertTriangle size="18" style="margin-right:6px;" />
+    <span>Los datos pueden estar desactualizados (última actualización hace más de 5 minutos).</span>
+  </div>
   <div class="metrics-grid">
     <MetricCard
       label="Data Actions configuradas"

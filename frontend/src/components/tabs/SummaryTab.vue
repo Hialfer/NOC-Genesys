@@ -128,6 +128,24 @@ const healthRingStyle = computed(() => {
           <StatusBadge :status="service.status" />
         </div>
       </div>
+      <div class="quality-stats">
+        <div>
+          <strong>{{ snapshot.integrations.services[0]?.successPercent == null ? "Sin datos" : `${snapshot.integrations.services[0].successPercent}%` }}</strong>
+          <span>Disponibilidad</span>
+        </div>
+        <div>
+          <strong>{{ snapshot.integrations.services[0]?.latencyMs == null ? "Sin datos" : `${snapshot.integrations.services[0].latencyMs} ms` }}</strong>
+          <span>Latencia API</span>
+        </div>
+        <div>
+          <strong>{{ snapshot.integrations.rateLimits.requestsPerMinute ?? 0 }}</strong>
+          <span>Req/min</span>
+        </div>
+        <div>
+          <strong>{{ (snapshot.integrations.rateLimits.errors429 ?? 0) + (snapshot.integrations.rateLimits.errors5xx ?? 0) }}</strong>
+          <span>Errores 429/5xx</span>
+        </div>
+      </div>
     </article>
   </div>
 </template>

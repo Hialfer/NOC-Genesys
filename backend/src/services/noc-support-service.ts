@@ -72,6 +72,20 @@ export async function getRunbooks(organizationId: string): Promise<RunbookOrgani
   };
 }
 
+export interface SipTraceMessage {
+  id: string;
+  method: string;
+  label: string;
+  isResponse: boolean;
+  direction: "inbound_to_genesys" | "outbound_from_genesys";
+  fromUser: string | null;
+  toUser: string | null;
+  ruri: string | null;
+  callId: string | null;
+  cseq: string | null;
+  userAgent: string | null;
+}
+
 export interface ConversationDiagnosis {
   conversationId: string;
   source: "Genesys Cloud";
@@ -115,7 +129,107 @@ export interface ConversationDiagnosis {
     sipCode: number | null;
     party: string | null;
   };
+  sipTrace: {
+    available: boolean;
+    error: string | null;
+    messages: SipTraceMessage[];
+  };
   rawAvailable: boolean;
+}
+
+const SIP_STATUS_LABELS: Record<string, string> = {
+  "100": "100 Trying",
+  "180": "180 Ringing",
+  "183": "183 Session Progress",
+  "200": "200 OK",
+  "202": "202 Accepted",
+  "400": "400 Bad Request",
+  "401": "401 Unauthorized",
+  "403": "403 Forbidden",
+  "404": "404 Not Found",
+  "407": "407 Proxy Auth Required",
+  "408": "408 Request Timeout",
+  "480": "480 Temporarily Unavailable",
+  "486": "486 Busy Here",
+  "487": "487 Request Terminated",
+  "488": "488 Not Acceptable Here",
+  "500": "500 Server Internal Error",
+  "502": "502 Bad Gateway",
+  "503": "503 Service Unavailable",
+  "504": "504 Server Time-out",
+  "603": "603 Decline"
+};
+
+function isGenesysUserAgent(userAgent: string | null): boolean {
+  if (!userAgent) return false;
+  return /genesys|purecloud|inin/i.test(userAgent);
+}
+
+async function fetchSipTrace(
+  organizationId: string,
+  conversationId: string,
+  startDate: string | null,
+  endDate: string | null
+): Promise<ConversationDiagnosis["sipTrace"]> {
+  const startMs = startDate ? Date.parse(startDate) : Date.now() - 24 * 60 * 60 * 1000;
+  const endMs = endDate ? Date.parse(endDate) : Date.now();
+  const dateStart = new Date((Number.isNaN(startMs) ? Date.now() - 3_600_000 : startMs) - 60_000).toISOString();
+  const dateEnd = new Date((Number.isNaN(endMs) ? Date.now() : endMs) + 60_000).toISOString();
+
+  try {
+    const res = await genesysRequest<{ data?: Array<Record<string, unknown>> }>(
+      organizationId,
+      `/api/v2/telephony/siptraces?conversationId=${encodeURIComponent(conversationId)}&dateStart=${encodeURIComponent(dateStart)}&dateEnd=${encodeURIComponent(dateEnd)}`
+    );
+
+    const rawList = Array.isArray(res.data) ? res.data : [];
+    const requestDirectionByCseq = new Map<string, "inbound_to_genesys" | "outbound_from_genesys">();
+
+    const messages: SipTraceMessage[] = rawList.map((entry, idx) => {
+      const method = typeof entry.method === "string" ? entry.method.trim() : "SIP";
+      const isResponse = /^\d{3}$/.test(method);
+      const userAgent = typeof entry.userAgent === "string" && entry.userAgent.trim() ? entry.userAgent.trim() : null;
+      const callId = typeof entry.callid === "string" && entry.callid.trim() ? entry.callid.trim() : null;
+      const cseq = typeof entry.cseq === "string" && entry.cseq.trim() ? entry.cseq.trim() : null;
+      const ruriUser = typeof entry.ruriUser === "string" ? entry.ruriUser.trim() : "";
+      const ruriDomain = typeof entry.ruriDomain === "string" ? entry.ruriDomain.trim() : "";
+      const ruri = ruriUser && ruriDomain ? `${ruriUser}@${ruriDomain}` : ruriDomain || ruriUser || null;
+      const cseqKey = `${callId ?? ""}:${cseq ?? ""}`;
+
+      let direction: "inbound_to_genesys" | "outbound_from_genesys";
+      if (!isResponse) {
+        direction = isGenesysUserAgent(userAgent) ? "outbound_from_genesys" : "inbound_to_genesys";
+        requestDirectionByCseq.set(cseqKey, direction);
+      } else if (userAgent) {
+        direction = isGenesysUserAgent(userAgent) ? "outbound_from_genesys" : "inbound_to_genesys";
+      } else {
+        const reqDir = requestDirectionByCseq.get(cseqKey);
+        direction = reqDir === "outbound_from_genesys" ? "inbound_to_genesys" : "outbound_from_genesys";
+      }
+
+      return {
+        id: typeof entry.id === "string" ? entry.id : String(idx),
+        method,
+        label: isResponse ? (SIP_STATUS_LABELS[method] ?? `SIP ${method}`) : method,
+        isResponse,
+        direction,
+        fromUser: maskIdentifier(typeof entry.fromUser === "string" && entry.fromUser.trim() ? entry.fromUser.trim() : null),
+        toUser: maskIdentifier(typeof entry.toUser === "string" && entry.toUser.trim() ? entry.toUser.trim() : null),
+        ruri,
+        callId,
+        cseq,
+        userAgent
+      };
+    });
+
+    return { available: true, error: null, messages };
+  } catch (error) {
+    return {
+      available: false,
+      error: error instanceof Error ? error.message : "No se pudieron consultar las trazas SIP.",
+      messages: []
+    };
+  }
 }
 
 export async function diagnoseConversation(
@@ -163,22 +277,25 @@ export async function diagnoseConversation(
     )
   ];
 
-  const queueNames = await Promise.all(
-    queueIds.slice(0, 15).map(async (queueId) => {
-      try {
-        const queue = await genesysRequest<{ name?: string }>(
-          organizationId,
-          `/api/v2/routing/queues/${encodeURIComponent(queueId)}`
-        );
-        return queue.name ?? queueId;
-      } catch {
-        return queueId;
-      }
-    })
-  );
-
   const startDate = typeof details.conversationStart === "string" ? details.conversationStart : null;
   const endDate = typeof details.conversationEnd === "string" ? details.conversationEnd : null;
+  const [queueNames, sipTrace] = await Promise.all([
+    Promise.all(
+      queueIds.slice(0, 15).map(async (queueId) => {
+        try {
+          const queue = await genesysRequest<{ name?: string }>(
+            organizationId,
+            `/api/v2/routing/queues/${encodeURIComponent(queueId)}`
+          );
+          return queue.name ?? queueId;
+        } catch {
+          return queueId;
+        }
+      })
+    ),
+    fetchSipTrace(organizationId, conversationId, startDate, endDate)
+  ]);
+
   const duration =
     startDate && endDate
       ? Math.max(0, Math.round((new Date(endDate).getTime() - new Date(startDate).getTime()) / 1000))
@@ -273,6 +390,7 @@ export async function diagnoseConversation(
           : null,
       party: typeof disconnectSegment?.disconnectBy === "string" ? disconnectSegment.disconnectBy : null
     },
+    sipTrace,
     rawAvailable: true
   };
 }

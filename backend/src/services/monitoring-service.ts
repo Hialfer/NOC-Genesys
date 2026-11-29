@@ -331,8 +331,13 @@ export async function getMonitoringSnapshot(organizationId: string): Promise<Mon
     summary: {
       waitingInteractions: analyticsAvailable ? analytics.waiting : 0,
       maxWaitSeconds: analyticsAvailable ? analytics.longestWaitingSeconds : 0,
+      averageAnswerSeconds: analyticsAvailable ? analytics.averageAnswerSeconds : 0,
+      averageHandleSeconds: analyticsAvailable ? analytics.averageHandleSeconds : 0,
       slaPercent: analyticsAvailable ? analytics.serviceLevel : null,
       interactingCalls: analyticsAvailable ? analytics.interacting : 0,
+      offeredCalls: analyticsAvailable ? analytics.offered : 0,
+      answeredCalls: analyticsAvailable ? analytics.answered : 0,
+      abandonedCalls: analyticsAvailable ? analytics.abandoned : 0,
       inboundCalls: analyticsAvailable ? analytics.inbound : 0,
       outboundCalls: analyticsAvailable ? analytics.outbound : 0,
       inboundRealTimeCalls: analyticsAvailable ? analytics.inboundRealTime : null,

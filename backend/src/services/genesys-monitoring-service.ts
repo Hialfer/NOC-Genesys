@@ -216,19 +216,20 @@ export async function getRealAnalytics(organizationId: string): Promise<Analytic
     for (const data of result.data ?? []) {
       for (const metric of data.metrics ?? []) {
         const stats = metric.stats ?? {};
-        if (metric.metric === "nOffered") offered += stats.count ?? 0;
-        if (metric.metric === "nConnected") {
+        if (isVoice && metric.metric === "nOffered") offered += stats.count ?? 0;
+        if (isVoice && metric.metric === "nConnected") {
+          const count = stats.count ?? 0;
+          if (direction === "inbound") inbound += count;
+          if (direction === "outbound") outbound += count;
+        }
+        if (isVoice && metric.metric === "tAnswered") {
           const count = stats.count ?? 0;
           answered += count;
-          if (isVoice && direction === "inbound") inbound += count;
-          if (isVoice && direction === "outbound") outbound += count;
-        }
-        if (metric.metric === "tAnswered") {
           answerSum += stats.sum ?? 0;
-          answerCount += stats.count ?? 0;
+          answerCount += count;
         }
-        if (metric.metric === "tAbandon") abandoned += stats.count ?? 0;
-        if (metric.metric === "tHandle") {
+        if (isVoice && metric.metric === "tAbandon") abandoned += stats.count ?? 0;
+        if (isVoice && metric.metric === "tHandle") {
           handleSum += stats.sum ?? 0;
           handleCount += stats.count ?? 0;
         }

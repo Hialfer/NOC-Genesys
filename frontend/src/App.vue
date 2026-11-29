@@ -4,6 +4,7 @@ import { Activity, Bell, LogOut, Pause, Play, RefreshCw } from "@lucide/vue";
 import { setApiToken } from "./api";
 import DashboardView from "./components/DashboardView.vue";
 import OrganizationSidebar from "./components/OrganizationSidebar.vue";
+import WallboardView from "./components/WallboardView.vue";
 import { useNocDashboard } from "./composables/useNocDashboard";
 import { useOperationsWallboard } from "./composables/useOperationsWallboard";
 
@@ -40,7 +41,6 @@ const {
   regionFilter,
   regions: wallboardRegions,
   visibleCards,
-  formatSla,
   formatAlertCount,
   statusClass
 } = wallboard;
@@ -177,63 +177,26 @@ const sidebarAlertCounts = computed(() => {
           Reintentar
         </button>
       </div>
-      <section v-if="globalView" class="wallboard">
-        <div class="section-title">
-          <div>
-            <span class="eyebrow">WALLBOARD · TODOS LOS CLIENTES</span>
-            <h2>Estado consolidado</h2>
-          </div>
-          <button class="primary-button" @click="globalView = false">Ver organización actual</button>
-        </div>
-        <div class="wallboard-controls">
-          <label>
-            <span>Mostrar</span>
-            <select v-model="filterBy" aria-label="Filtrar organizaciones">
-              <option value="all">Todas</option>
-              <option value="alerts">Con alertas</option>
-              <option value="degraded">Degradadas / críticas / sin datos</option>
-            </select>
-          </label>
-          <label>
-            <span>Ordenar</span>
-            <select v-model="sortBy" aria-label="Ordenar organizaciones">
-              <option value="severity">Por severidad</option>
-              <option value="alerts">Por alertas</option>
-              <option value="name">Por nombre</option>
-            </select>
-          </label>
-          <label>
-            <span>Región</span>
-            <select v-model="regionFilter" aria-label="Filtrar por región">
-              <option value="">Todas las regiones</option>
-              <option v-for="region in wallboardRegions" :key="region" :value="region">{{ region }}</option>
-            </select>
-          </label>
-        </div>
-        <div v-if="!visibleCards.length" class="table-message">
-          No hay organizaciones que coincidan con los filtros seleccionados.
-        </div>
-        <div class="wallboard-grid">
-          <button
-            v-for="organization in visibleCards"
-            :key="organization.organizationId"
-            class="wallboard-card"
-            @click="
-              selectedOrganizationId = organization.organizationId;
-              globalView = false;
-            "
-          >
-            <div class="wallboard-card-heading">
-              <strong>{{ organization.organizationName }}</strong>
-              <span class="status-badge" :class="statusClass(organization.overallStatus)">{{
-                wallboard.normalizeStatus(organization.overallStatus)
-              }}</span>
-            </div>
-            <span>{{ organization.region }} · {{ organization.ambiente }}</span>
-            <span>{{ formatSla(organization) }} · {{ formatAlertCount(organization) }}</span>
-          </button>
-        </div>
-      </section>
+      <WallboardView
+        v-if="globalView"
+        :cards="wallboardCards"
+        :visible-cards="visibleCards"
+        :regions="wallboardRegions"
+        :sort-by="sortBy"
+        :filter-by="filterBy"
+        :region-filter="regionFilter"
+        :normalize-status="wallboard.normalizeStatus"
+        :status-class="statusClass"
+        :format-alert-count="formatAlertCount"
+        @update:sort-by="sortBy = $event"
+        @update:filter-by="filterBy = $event"
+        @update:region-filter="regionFilter = $event"
+        @select-organization="
+          selectedOrganizationId = $event;
+          globalView = false;
+        "
+        @close-global="globalView = false"
+      />
       <DashboardView
         v-else-if="selectedOrganization"
         :organization="selectedOrganization"

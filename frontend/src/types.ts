@@ -110,6 +110,26 @@ export interface ConversationDiagnosis {
     error: string | null;
     messages: SipTraceMessage[];
   };
+  recordings?: {
+    available: boolean;
+    pending: boolean;
+    error: string | null;
+    items: Array<{
+      id: string;
+      fileState: string | null;
+      media: string | null;
+      mediaSubtype: string | null;
+      startTime: string | null;
+      endTime: string | null;
+      durationSeconds: number | null;
+      recordingErrorStatus: string | null;
+      channels: Array<{
+        channel: string;
+        label: string;
+        mediaUri: string;
+      }>;
+    }>;
+  };
   rawAvailable: boolean;
 }
 
@@ -196,16 +216,53 @@ export interface DataActionsData {
   oauthError: string | null;
 }
 
+export interface WallboardQueueSummary {
+  name: string;
+  waiting: number;
+  longestWaitingSeconds: number;
+  slaPercent: number | null;
+  availableAgents: number;
+  interactingAgents: number;
+}
+
 export interface WallboardCard {
   organizationId: string;
   organizationName: string;
   region: string;
   ambiente: string;
   overallStatus: ServiceStatus;
+  generatedAt: string | null;
   slaPercent: number | null;
   waitingInteractions: number;
+  maxWaitSeconds: number;
+  averageAnswerSeconds: number;
+  averageHandleSeconds: number;
+  interactingCalls: number;
+  offeredCalls: number;
+  answeredCalls: number;
+  abandonedCalls: number;
+  inboundCalls: number;
+  outboundCalls: number;
+  agents: {
+    available: number;
+    onCall: number;
+    onBreak: number;
+    acw: number;
+  };
+  mosAverage: number | null;
+  latencyMs: number | null;
+  packetLossPercent: number | null;
+  telephonyDataSource?: "Genesys Cloud" | "Sin permisos" | "Sin datos";
+  trunksTotal: number;
+  trunksOperative: number;
+  edgesTotal: number;
+  edgesOperative: number;
+  errors429: number;
+  errors5xx: number;
   alertsCount: number;
+  criticalAlertsCount: number;
   alerts: MonitoringSnapshot["alerts"];
+  topQueues: WallboardQueueSummary[];
   error?: string;
 }
 
@@ -216,8 +273,13 @@ export interface MonitoringSnapshot {
   summary: {
     waitingInteractions: number;
     maxWaitSeconds: number;
+    averageAnswerSeconds?: number;
+    averageHandleSeconds?: number;
     slaPercent: number | null;
     interactingCalls: number;
+    offeredCalls?: number;
+    answeredCalls?: number;
+    abandonedCalls?: number;
     inboundCalls: number;
     outboundCalls: number;
     inboundRealTimeCalls: number | null;

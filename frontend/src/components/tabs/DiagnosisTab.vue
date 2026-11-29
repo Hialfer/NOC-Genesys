@@ -3,6 +3,7 @@ import { computed } from "vue";
 import { AudioLines, GitCommitHorizontal, Users } from "@lucide/vue";
 import type { ConversationDiagnosis, SipTraceMessage } from "../../types";
 import { formatDateTimeMedium, formatTimeSeconds, formatWait } from "../../utils/formatters";
+import MergedAudioPlayer from "../MergedAudioPlayer.vue";
 
 const props = defineProps<{
   conversationId: string;
@@ -86,6 +87,72 @@ function sipToneClass(msg: SipTraceMessage): string {
         <span>Participantes</span>
         <strong>{{ diagnosis.participants.map((p) => `${p.name} (${p.type})`).join(", ") || "Sin datos" }}</strong>
       </div>
+    </div>
+    <div v-if="diagnosis" class="diagnosis-recording-panel">
+      <article class="panel">
+        <div class="panel-heading">
+          <div>
+            <span class="eyebrow">AUDIO · GRABACIÓN REAL</span>
+            <h3>Grabación de la llamada ({{ diagnosis.recordings?.items.length ?? 0 }})</h3>
+          </div>
+          <AudioLines :size="18" />
+        </div>
+
+        <div v-if="diagnosis.recordings && !diagnosis.recordings.available" class="table-message table-error">
+          {{ diagnosis.recordings.error ?? "No se pudieron consultar las grabaciones para esta conversación." }}
+        </div>
+        <div v-else-if="diagnosis.recordings?.pending" class="table-message">
+          Genesys Cloud está procesando o transcodificando la grabación. Presiona «Diagnosticar» nuevamente en unos segundos.
+        </div>
+        <div v-else-if="!diagnosis.recordings?.items.length" class="table-message">
+          No hay grabaciones registradas en Genesys Cloud para esta conversación.
+        </div>
+        <div v-else class="recording-list">
+          <div v-for="rec in diagnosis.recordings.items" :key="rec.id" class="recording-item">
+            <div class="recording-meta">
+              <span
+                class="cipher-chip"
+                :class="
+                  rec.fileState === 'AVAILABLE'
+                    ? 'recording-state-ok'
+                    : rec.fileState === 'DELETED'
+                      ? 'recording-state-error'
+                      : 'recording-state-warn'
+                "
+              >
+                Estado: {{ rec.fileState ?? "Desconocido" }}
+              </span>
+              <span v-if="rec.media || rec.mediaSubtype" class="cipher-chip">
+                {{ [rec.media, rec.mediaSubtype].filter(Boolean).join(" · ") }}
+              </span>
+              <span v-if="rec.durationSeconds !== null" class="cipher-chip">
+                Duración: {{ formatWait(rec.durationSeconds) }}
+              </span>
+              <span v-if="rec.startTime" class="cipher-chip">
+                Inicio: {{ formatTimeSeconds(rec.startTime) }}
+              </span>
+              <span class="cipher-chip">ID: {{ rec.id }}</span>
+            </div>
+
+            <div v-if="rec.recordingErrorStatus" class="table-message table-error">
+              Error de grabación en Genesys Cloud: {{ rec.recordingErrorStatus }}
+            </div>
+
+            <MergedAudioPlayer v-if="rec.channels.length" :channels="rec.channels" />
+            <div v-else class="table-message">
+              <template v-if="rec.fileState === 'ARCHIVED'">
+                La grabación está archivada en almacenamiento frío (ARCHIVED) y requiere restauración en Genesys Cloud para reproducirse.
+              </template>
+              <template v-else-if="rec.fileState === 'DELETED'">
+                La grabación fue eliminada (DELETED) por política de retención o purga manual.
+              </template>
+              <template v-else>
+                No hay enlace de audio disponible todavía para esta grabación (estado: {{ rec.fileState ?? "Desconocido" }}).
+              </template>
+            </div>
+          </div>
+        </div>
+      </article>
     </div>
     <div v-if="diagnosis" class="diagnosis-sip-panel">
       <article class="panel">

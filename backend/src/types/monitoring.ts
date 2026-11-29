@@ -7,8 +7,13 @@ export interface MonitoringSnapshot {
   summary: {
     waitingInteractions: number;
     maxWaitSeconds: number;
+    averageAnswerSeconds: number;
+    averageHandleSeconds: number;
     slaPercent: number | null;
     interactingCalls: number;
+    offeredCalls: number;
+    answeredCalls: number;
+    abandonedCalls: number;
     inboundCalls: number;
     outboundCalls: number;
     inboundRealTimeCalls: number | null;

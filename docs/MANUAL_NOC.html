@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <title>Manual de Usuario y KPIs — NOC Multi-Organización</title>
+  <style>
+    @page {
+      size: A4;
+      margin: 18mm 16mm 18mm 16mm;
+    }
+    * { box-sizing: border-box; }
+    body {
+      font-family: "Segoe UI", Arial, sans-serif;
+      color: #102a4f;
+      line-height: 1.5;
+      font-size: 10.5pt;
+      margin: 0;
+      padding: 0;
+    }
+    .cover {
+      border-bottom: 3px solid #0b3d94;
+      padding-bottom: 14px;
+      margin-bottom: 18px;
+    }
+    .eyebrow {
+      font-size: 8.5pt;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      color: #0b3d94;
+      text-transform: uppercase;
+    }
+    h1 {
+      font-size: 21pt;
+      margin: 4px 0 6px;
+      color: #0b2447;
+    }
+    .subtitle {
+      color: #526b87;
+      font-size: 10.5pt;
+      margin: 0;
+    }
+    .meta {
+      margin-top: 10px;
+      font-size: 9pt;
+      color: #526b87;
+    }
+    h2 {
+      font-size: 13.5pt;
+      color: #0b3d94;
+      border-bottom: 1.5px solid #d1dbea;
+      padding-bottom: 4px;
+      margin: 20px 0 10px;
+      page-break-after: avoid;
+    }
+    h3 {
+      font-size: 11pt;
+      color: #102a4f;
+      margin: 12px 0 6px;
+      page-break-after: avoid;
+    }
+    p { margin: 6px 0 8px; }
+    ul, ol { margin: 4px 0 10px; padding-left: 20px; }
+    li { margin-bottom: 3px; }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 8px 0 14px;
+      font-size: 9.2pt;
+      page-break-inside: auto;
+    }
+    tr { page-break-inside: avoid; }
+    th, td {
+      border: 1px solid #d1dbea;
+      padding: 6px 8px;
+      text-align: left;
+      vertical-align: top;
+    }
+    th {
+      background: #f0f5fb;
+      color: #0b2447;
+      font-weight: 700;
+    }
+    code {
+      font-family: Consolas, monospace;
+      font-size: 8.8pt;
+      background: #f0f5fb;
+      padding: 1px 4px;
+      border-radius: 3px;
+      color: #0b3d94;
+    }
+    .badge {
+      display: inline-block;
+      padding: 1px 7px;
+      border-radius: 4px;
+      font-size: 8.5pt;
+      font-weight: 700;
+    }
+    .ok { background: #e5f7f0; color: #0c7c59; border: 1px solid #a8e2cb; }
+    .warn { background: #fef3c7; color: #b45309; border: 1px solid #f5d08a; }
+    .crit { background: #fee2e2; color: #b91c1c; border: 1px solid #fca5a5; }
+    .nodata { background: #eef3f8; color: #476282; border: 1px solid #cbd7e6; }
+    .callout {
+      background: #f8fafc;
+      border-left: 4px solid #0b3d94;
+      padding: 8px 12px;
+      margin: 10px 0;
+      font-size: 9.5pt;
+    }
+    .page-break { page-break-before: always; }
+  </style>
+</head>
+<body>
+
+  <div class="cover">
+    <div class="eyebrow">GUÍA DE OPERACIÓN Y REFERENCIA DE KPIS</div>
+    <h1>Manual de Usuario — NOC Multi-Organización</h1>
+    <p class="subtitle">Centro de monitoreo operativo en tiempo real para múltiples organizaciones de Genesys Cloud.</p>
+    <div class="meta"><strong>Última actualización:</strong> 2026-11-29 · <strong>Versión:</strong> 1.1 (incluye Diagrama de Flujo SIP real y Resumen de Integraciones)</div>
+  </div>
+
+  <h2>1. ¿Qué es este aplicativo?</h2>
+  <p>
+    El <strong>NOC Multi-Organización</strong> permite supervisar desde una sola pantalla la salud operativa, telefonía SIP, colas, agentes, Data Actions, certificados digitales, seguridad OAuth y trazas de llamadas de todas las organizaciones configuradas en Genesys Cloud.
+  </p>
+  <div class="callout">
+    <strong>Importante:</strong> Toda la información se consulta en tiempo real (o con caché breve de 5–15 segundos) directamente desde la API de Genesys Cloud mediante credenciales OAuth (<em>Client Credentials</em>) configuradas en <code>C:\Proyectos\organizaciones</code>.
+  </div>
+
+  <h2>2. Navegación y Controles Principales</h2>
+  <table>
+    <thead>
+      <tr><th>Zona / Control</th><th>Para qué sirve</th></tr>
+    </thead>
+    <tbody>
+      <tr><td><strong>Panel izquierdo (Organizaciones)</strong></td><td>Lista todas las organizaciones cargadas. Permite buscar por nombre, filtrar por región de Genesys Cloud y ver el indicador de alertas activas por organización.</td></tr>
+      <tr><td><strong>Vista Global (Wallboard)</strong></td><td>Muestra tarjetas comparativas de todas las organizaciones simultáneamente para detectar rápido cuál tiene incidentes.</td></tr>
+      <tr><td><strong>Selector de refresco (5s – 60s)</strong></td><td>Define cada cuántos segundos se actualiza automáticamente la organización seleccionada o el Wallboard.</td></tr>
+      <tr><td><strong>Pausar / Reanudar</strong></td><td>Detiene o reactiva las consultas automáticas periódicas sin perder los datos mostrados en pantalla.</td></tr>
+      <tr><td><strong>Actualizar</strong></td><td>Fuerza una consulta inmediata a Genesys Cloud.</td></tr>
+      <tr><td><strong>Desconectar</strong></td><td>Limpia la vista actual y detiene el monitoreo activo de la organización seleccionada.</td></tr>
+    </tbody>
+  </table>
+
+  <h2>3. Estados Generales e Indicadores</h2>
+  <table>
+    <thead>
+      <tr><th>Estado</th><th>Significado y cuándo aparece</th></tr>
+    </thead>
+    <tbody>
+      <tr><td><span class="badge ok">Operativo</span></td><td>Todos los servicios consultados (presencia, analítica, troncales, Edges/Sites) responden con normalidad y sin saturación ni caídas.</td></tr>
+      <tr><td><span class="badge warn">Degradado</span></td><td>Existe alguna condición de advertencia: troncal deshabilitada o con uso ≥ 80%, Edge degradado, llamadas esperando sin agentes disponibles, EWT ≥ 120 s o ≥ 10 llamadas en espera.</td></tr>
+      <tr><td><span class="badge crit">Crítico</span></td><td>Falla severa: troncal externa desconectada/fuera de servicio o con uso ≥ 95%, o Edge en estado <code>OFFLINE</code> / <code>ERROR</code>.</td></tr>
+      <tr><td><span class="badge nodata">Sin datos</span></td><td>No hay credenciales OAuth válidas, falló la autenticación (HTTP 401), o ningún módulo devolvió información.</td></tr>
+    </tbody>
+  </table>
+  <p>
+    <strong>¿Qué significa "Sin permisos" (HTTP 403)?</strong> Indica que el cliente OAuth de esa organización está autenticado correctamente, pero no tiene asignado el rol/permiso en Genesys Cloud para consultar ese recurso específico (por ejemplo, colas o certificados).
+  </p>
+
+  <h2>4. Vista Global (Wallboard)</h2>
+  <p>Reúne todas las organizaciones en un tablero consolidado tipo NOC, con barra de totales globales y tarjetas detalladas ordenadas por prioridad: primero <strong>Crítico</strong>, luego <strong>Sin datos</strong>, <strong>Degradado</strong> y <strong>Operativo</strong>.</p>
+  <table>
+    <thead>
+      <tr><th>KPI / Elemento</th><th>Descripción</th></tr>
+    </thead>
+    <tbody>
+      <tr><td><strong>Barra de totales globales</strong></td><td>Suma en tiempo real de organizaciones (operativas/degradadas/críticas), llamadas en espera, tráfico 24h (ofrecidas/atendidas/abandonadas), agentes conectados y alertas activas/críticas.</td></tr>
+      <tr><td><strong>Gráficos circulares y de barras globales</strong></td><td>Panel visual con gráfico circular de <strong>Distribución de agentes</strong>, gráfico circular de <strong>Estado de organizaciones</strong> y gráfico de <strong>Barras comparativas</strong> de SLA % y tráfico 24h (Atendidas vs Abandonadas) por organización.</td></tr>
+      <tr><td><strong>Estado general y alertas</strong></td><td>Salud global calculada con base en troncales, Edges, colas y autenticación OAuth, junto al contador de alertas activas.</td></tr>
+      <tr><td><strong>Gráficos y KPIs por cliente</strong></td><td>Cada tarjeta incluye anillo circular de <strong>SLA %</strong>, gráfico circular de <strong>Agentes</strong>, barra de <strong>Tráfico 24h de voz</strong> (Atendidas vs Abandonadas) y KPIs de voz de <strong>En espera</strong>, <strong>Mayor espera</strong>, <strong>ASA</strong>, <strong>AHT</strong>, <strong>Activas</strong> y <strong>MOS</strong>.</td></tr>
+      <tr><td><strong>Salud de infraestructura y API</strong></td><td>Resumen de <strong>Troncales SIP externas</strong> operativas/total, <strong>Edges</strong> operativos/total (muestra <em>Sin perm.</em> si el cliente OAuth no tiene permiso de telefonía) y errores HTTP <strong>429 / 5xx</strong>.</td></tr>
+      <tr><td><strong>Top colas críticas</strong></td><td>Tabla compacta con las 3 colas de mayor demanda o menor SLA: interacciones en espera, espera máxima, agentes disponibles/en llamada y SLA %.</td></tr>
+      <tr><td><strong>Filtros / Orden</strong></td><td>Permite filtrar por estado o región, y ordenar por severidad, alertas o nombre.</td></tr>
+    </tbody>
+  </table>
+
+  <div class="page-break"></div>
+
+  <h2>5. Pestaña: Resumen</h2>
+  <p>Vista ejecutiva en tiempo real de la operación de Contact Center de la organización seleccionada.</p>
+  <table>
+    <thead>
+      <tr><th>KPI / Bloque</th><th>Qué mide y cómo interpretarlo</th></tr>
+    </thead>
+    <tbody>
+      <tr><td><strong>Llamadas en espera</strong></td><td>Llamadas de voz actualmente en cola esperando ser atendidas por un agente.</td></tr>
+      <tr><td><strong>Espera máxima actual (EWT)</strong></td><td>Tiempo que lleva esperando la llamada más antigua en cola en este instante. Si supera 120 s activa estado <em>Degradado</em>.</td></tr>
+      <tr><td><strong>Entrantes activas</strong></td><td>Llamadas de voz entrantes en curso en este momento (calculado sobre conversaciones abiertas de las últimas 2 horas).</td></tr>
+      <tr><td><strong>Salientes activas</strong></td><td>Llamadas de voz salientes en curso en este momento.</td></tr>
+      <tr><td><strong>Nivel de servicio (% SLA)</strong></td><td>Porcentaje de interacciones de voz atendidas dentro del umbral objetivo de la cola en las últimas 24 horas (<code>oServiceLevel</code>).</td></tr>
+      <tr><td><strong>Agentes activos</strong></td><td>Total de agentes con estado activo (Disponibles + En llamada + En pausa + ACW) y desglose por barra de colores.</td></tr>
+      <tr><td><strong>Estado de agentes</strong></td><td><strong>Disponibles</strong> (<code>IDLE</code>), <strong>En llamada</strong> (<code>INTERACTING/COMMUNICATING</code>), <strong>En pausa</strong> (Meal/Break/Away) y <strong>ACW</strong> (trabajo post-llamada).</td></tr>
+      <tr><td><strong>Salud de la plataforma</strong></td><td>Anillo visual con el % SLA, badge de estado general y conteo de alertas sin revisar.</td></tr>
+      <tr><td><strong>Colas críticas</strong></td><td>Tabla de colas con llamadas esperando o agentes interactuando: muestra Esperando, EWT, SLA % y distribución de agentes.</td></tr>
+      <tr><td><strong>Calidad de audio (Voz)</strong></td><td><strong>MOS promedio</strong> (calidad de voz 1.0–5.0; ideal ≥ 4.0), <strong>Latencia</strong> (ms promedio RTP), <strong>Jitter</strong> (N/D vía API de Genesys) y <strong>Pérdida de paquetes</strong> (% paquetes descartados).</td></tr>
+      <tr><td><strong>Integraciones (Resumen)</strong></td><td>Estado de <strong>Genesys Cloud API</strong>, <strong>Disponibilidad (%)</strong> de las peticiones del NOC, <strong>Latencia API (ms)</strong>, <strong>Req/min</strong> y total de <strong>Errores 429/5xx</strong>.</td></tr>
+    </tbody>
+  </table>
+
+  <h2>6. Pestaña: Telefonía y red</h2>
+  <p>Supervisa conectividad SIP, capacidad de canales, cifrado SRTP y estado de Edges o Sites.</p>
+  <table>
+    <thead>
+      <tr><th>KPI / Sección</th><th>Qué mide y umbrales</th></tr>
+    </thead>
+    <tbody>
+      <tr><td><strong>Entrantes / Salientes activas</strong></td><td>Llamadas activas ahora y acumulado de las últimas 24 horas como detalle inferior.</td></tr>
+      <tr><td><strong>En espera / EWT</strong></td><td>Llamadas en espera y tiempo máximo de espera actual.</td></tr>
+      <tr><td><strong>Troncales externas</strong></td><td>Relación <code>Operativas / Total</code> de troncales externas y llamadas interactuando.</td></tr>
+      <tr><td><strong>Alerta de saturación</strong></td><td>Banner rojo automático si una troncal supera el 80% de capacidad, si hay llamadas en espera sin agentes disponibles, o si hay ≥ 10 en espera / ≥ 120 s EWT.</td></tr>
+      <tr><td><strong>Troncales SIP externas</strong></td><td>Muestra llamadas entrantes, salientes, total activas, % de uso respecto al máximo configurado y estado. <span class="badge warn">≥ 80% Advertencia</span> · <span class="badge crit">≥ 95% Crítico</span>.<br><em>Nota:</em> En organizaciones <strong>BYOC Cloud</strong> sin Edges físicos, Genesys no expone canales por troncal y se muestra la configuración base.</td></tr>
+      <tr><td><strong>Troncales SRTP &amp; Cipher Suites</strong></td><td>Lista todas las troncales (<code>EXTERNAL</code>, <code>EDGE</code>, <code>PHONE</code>), su tipo de transporte, servidores SIP, códecs preferidos, FQDN y suites de cifrado SRTP (indicando si son heredadas o propias).</td></tr>
+      <tr><td><strong>Edges / Sites</strong></td><td>Estado de los Edge Appliances físicos (<code>ONLINE</code> / <code>OFFLINE</code> / <code>WARNING</code>) o de los Sites telefónicos en arquitectura Cloud.</td></tr>
+    </tbody>
+  </table>
+
+  <h2>7. Pestaña: APIs e integraciones</h2>
+  <p>Analiza el rendimiento diario de Data Actions (desde las 00:00 h), la telemetría HTTP hacia Genesys Cloud y la seguridad de los clientes OAuth.</p>
+  <table>
+    <thead>
+      <tr><th>KPI / Sección</th><th>Qué mide y cómo interpretarlo</th></tr>
+    </thead>
+    <tbody>
+      <tr><td><strong>Data Actions configuradas</strong></td><td>Total de acciones publicadas en Genesys Cloud para esa organización.</td></tr>
+      <tr><td><strong>Ejecuciones (Hoy)</strong></td><td>Cantidad total de invocaciones ejecutadas hoy (desde las 00:00) y tasa actual de solicitudes del NOC (req/min).</td></tr>
+      <tr><td><strong>Error % (Hoy)</strong></td><td>Porcentaje de ejecuciones fallidas hoy, desglosando total de errores, errores <code>429</code> (rate limit) y <code>5xx</code> (errores de servidor).</td></tr>
+      <tr><td><strong>Latencia P95 / Prom. / P99</strong></td><td>Tiempo de respuesta de las Data Actions: <strong>P95</strong> (el 95% respondió en menos de ese tiempo), <strong>Promedio</strong> y <strong>P99</strong>.</td></tr>
+      <tr><td><strong>Data Actions por categoría</strong></td><td>Tabla desplegable por categoría. Permite filtrar <strong>Solo con fallos</strong> o buscar por nombre. Se marca <span class="badge crit">Crítico</span> si tiene <code>5xx</code>, <code>429</code> o Error % ≥ 5%, y <span class="badge warn">Advertencia</span> si tiene errores &gt; 0 o P95 ≥ 3 s.</td></tr>
+      <tr><td><strong>Salud de plataforma / HTTP</strong></td><td>Estado del token OAuth, vigencia restante, latencia del inventario y conteo de errores <code>429, 500, 502, 503, 504</code> y timeouts observados por el NOC.</td></tr>
+      <tr><td><strong>Clientes OAuth y Riesgo</strong></td><td>Audita clientes OAuth de la organización y clasifica el riesgo:<br>
+        • <span class="badge crit">Crítico</span>: Rol Admin sin restricción de IP, modificado en ≤ 48 h, Grant Implicit (<code>TOKEN</code>) o Redirect URI sin HTTPS.<br>
+        • <span class="badge warn">Advertencia</span>: Modificado en ≤ 7 días, token &gt; 24 h, Client Credentials sin lista de IPs o Admin en todas las divisiones (<code>*</code>).<br>
+        • <span class="badge ok">Seguro</span>: Cumple controles de seguridad.</td></tr>
+    </tbody>
+  </table>
+
+  <div class="page-break"></div>
+
+  <h2>8. Pestaña: Certificados</h2>
+  <p>Supervisa las Autoridades Certificadoras (PKI) configuradas en telefonía de Genesys Cloud para evitar caídas por vencimiento de TLS/SIP.</p>
+  <table>
+    <thead>
+      <tr><th>KPI / Estado</th><th>Criterio</th></tr>
+    </thead>
+    <tbody>
+      <tr><td><strong>Total certificados</strong></td><td>Cantidad de certificados registrados en <code>certificateauthorities</code>.</td></tr>
+      <tr><td><span class="badge warn">Advertencia ≤ 20 días</span></td><td>Certificados cuya fecha de expiración está entre <strong>16 y 20 días</strong>.</td></tr>
+      <tr><td><span class="badge crit">Urgentes ≤ 15 días</span></td><td>Certificados a <strong>15 días o menos</strong> de vencer. Requiere renovación inmediata.</td></tr>
+      <tr><td><span class="badge crit">Expirados</span></td><td>Certificados cuya fecha de validez ya venció (días negativos).</td></tr>
+    </tbody>
+  </table>
+
+  <h2>9. Pestaña: Diagnóstico (Conversation ID + Grabación + Flujo SIP Real)</h2>
+  <p>Herramienta de troubleshooting puntual para analizar una llamada específica ingresando su <strong>Conversation ID</strong> (UUID).</p>
+  <table>
+    <thead>
+      <tr><th>Bloque</th><th>Información que entrega</th></tr>
+    </thead>
+    <tbody>
+      <tr><td><strong>Resumen de llamada</strong></td><td>Inicio, Fin, Dirección (<code>inbound</code>/<code>outbound</code>), Duración, Architect Flow ejecutado, Código SIP / motivo de desconexión, Parte que desconectó, Colas involucradas y lista de Participantes.</td></tr>
+      <tr><td><strong>Grabación de la llamada (Audio real)</strong></td><td>Consulta las grabaciones reales de la conversación en Genesys Cloud (<code>/api/v2/conversations/{id}/recordings</code>) en formato MP3:<br>
+        • Muestra estado (<code>AVAILABLE</code>, <code>ARCHIVED</code>, <code>DELETED</code>), tipo de medio, duración, hora de inicio e ID de grabación.<br>
+        • Incluye un <strong>reproductor único sincronizado</strong> que mezcla automáticamente los canales (Cliente/Externo + Agente/Interno) en una sola reproducción con barra de progreso, velocidad (1x–2x), volumen y descarga por canal.<br>
+        • Si la grabación está archivada, eliminada, en transcodificación o el cliente OAuth no tiene permiso <code>recording:recording:view</code>, muestra el aviso correspondiente.</td></tr>
+      <tr><td><strong>Diagrama de flujo SIP (PCAP / SIP Trace real)</strong></td><td>Muestra la secuencia real de paquetes SIP de la llamada obtenida de Genesys Cloud (<code>/api/v2/telephony/siptraces</code>):<br>
+        • Columnas: <strong>ORIGEN / SBC</strong> ↔ <strong>GENESYS CLOUD</strong>.<br>
+        • Flechas con código de color: Solicitudes (<code>INVITE</code>, <code>ACK</code>) en azul, respuestas informativas (<code>100 Trying</code>, <code>180 Ringing</code>, <code>183</code>) en gris, éxitos (<code>200 OK</code>) en verde, cierre (<code>BYE</code>, <code>CANCEL</code>) en ámbar y errores (<code>4xx/5xx/6xx</code>) en rojo.<br>
+        • Incluye <code>Call-ID</code>, <code>CSeq</code>, <code>from → to</code>, <code>R-URI</code> y <code>User-Agent</code> de cada paquete.</td></tr>
+      <tr><td><strong>Métricas de sesión</strong></td><td><strong>MOS mínimo</strong> (calidad perceptual de audio) y <strong>R-Factor mínimo</strong> registrados en la llamada.</td></tr>
+      <tr><td><strong>Línea de tiempo</strong></td><td>Detalle cronológico de cada participante, sus sesiones (ANI, DNIS, proveedor, medio) y segmentos (<code>system</code>, <code>interact</code>, cola, desconexión, wrap-up).</td></tr>
+    </tbody>
+  </table>
+
+  <h2>10. Pestaña: Runbooks</h2>
+  <p>Muestra procedimientos operativos estándar (paso a paso ante caídas de troncal, fallos de Data Action o contingencias) y la <strong>Matriz de escalamiento</strong> (contactos técnicos, proveedor SIP, ID de soporte y notas) cargados desde <code>C:\Proyectos\runbooks.json</code>.</p>
+
+  <h2>11. Pestaña: Alertas</h2>
+  <ul>
+    <li><strong>Cambios recientes (Auditoría 24 h):</strong> Registra modificaciones críticas de las últimas 24 horas en Architect, Call Routes, Data Tables, Trunks, Edges y OAuth.</li>
+    <li><strong>Alertas e incidentes:</strong> Consolida alertas automáticas de OAuth, rate limits, certificados próximos a vencer, permisos faltantes, saturación de troncales/colas, Edges caídos, llamadas abandonadas y Data Actions con fallos.</li>
+    <li><strong>Botón "Revisar":</strong> Permite marcar una alerta como atendida localmente (se limpia el contador visual mientras siga activa o hasta que se resuelva).</li>
+  </ul>
+
+</body>
+</html>

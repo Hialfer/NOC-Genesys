@@ -86,6 +86,24 @@ export interface SipTraceMessage {
   userAgent: string | null;
 }
 
+export interface ConversationRecordingChannel {
+  channel: string;
+  label: string;
+  mediaUri: string;
+}
+
+export interface ConversationRecording {
+  id: string;
+  fileState: string | null;
+  media: string | null;
+  mediaSubtype: string | null;
+  startTime: string | null;
+  endTime: string | null;
+  durationSeconds: number | null;
+  recordingErrorStatus: string | null;
+  channels: ConversationRecordingChannel[];
+}
+
 export interface ConversationDiagnosis {
   conversationId: string;
   source: "Genesys Cloud";
@@ -133,6 +151,12 @@ export interface ConversationDiagnosis {
     available: boolean;
     error: string | null;
     messages: SipTraceMessage[];
+  };
+  recordings: {
+    available: boolean;
+    pending: boolean;
+    error: string | null;
+    items: ConversationRecording[];
   };
   rawAvailable: boolean;
 }
@@ -232,6 +256,122 @@ async function fetchSipTrace(
   }
 }
 
+function extractRecordingChannels(mediaUris: unknown): ConversationRecordingChannel[] {
+  if (!mediaUris || typeof mediaUris !== "object") return [];
+  const entries = Object.entries(mediaUris as Record<string, unknown>);
+  const channels: ConversationRecordingChannel[] = [];
+
+  for (const [channel, rawValue] of entries) {
+    if (!rawValue || typeof rawValue !== "object") continue;
+    const record = rawValue as Record<string, unknown>;
+    const uri =
+      typeof record.mediaUri === "string" && record.mediaUri.trim()
+        ? record.mediaUri.trim()
+        : typeof record.uri === "string" && record.uri.trim()
+          ? record.uri.trim()
+          : null;
+    if (!uri) continue;
+
+    const label =
+      channel === "S"
+        ? "Audio combinado (Estéreo)"
+        : channel === "0"
+          ? "Canal 0 (Cliente / Externo)"
+          : channel === "1"
+            ? "Canal 1 (Agente / Interno)"
+            : `Canal ${channel}`;
+    channels.push({ channel, label, mediaUri: uri });
+  }
+
+  return channels;
+}
+
+async function fetchConversationRecordings(
+  organizationId: string,
+  conversationId: string
+): Promise<ConversationDiagnosis["recordings"]> {
+  try {
+    const endpoint = `/api/v2/conversations/${encodeURIComponent(conversationId)}/recordings?formatId=MP3&maxWaitMs=5000`;
+    let raw = await genesysRequest<unknown>(organizationId, endpoint);
+
+    if (!Array.isArray(raw)) {
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      raw = await genesysRequest<unknown>(organizationId, endpoint);
+    }
+
+    if (!Array.isArray(raw)) {
+      return { available: true, pending: true, error: null, items: [] };
+    }
+
+    const items = await Promise.all(
+      (raw as Array<Record<string, unknown>>).map(async (entry) => {
+        const id = typeof entry.id === "string" ? entry.id : "";
+        const fileState = typeof entry.fileState === "string" ? entry.fileState : null;
+        let channels = extractRecordingChannels(entry.mediaUris);
+
+        if (channels.length === 0 && id && fileState === "AVAILABLE") {
+          try {
+            const detail = await genesysRequest<Record<string, unknown>>(
+              organizationId,
+              `/api/v2/conversations/${encodeURIComponent(conversationId)}/recordings/${encodeURIComponent(id)}?formatId=MP3&download=true`
+            );
+            channels = extractRecordingChannels(detail.mediaUris);
+          } catch {
+            // Keep metadata even if detailed URI fetch fails
+          }
+        }
+
+        const startTime = typeof entry.startTime === "string" ? entry.startTime : null;
+        const endTime = typeof entry.endTime === "string" ? entry.endTime : null;
+        const durationSeconds =
+          startTime && endTime
+            ? Math.max(0, Math.round((new Date(endTime).getTime() - new Date(startTime).getTime()) / 1000))
+            : null;
+
+        return {
+          id,
+          fileState,
+          media: typeof entry.media === "string" ? entry.media : null,
+          mediaSubtype: typeof entry.mediaSubtype === "string" ? entry.mediaSubtype : null,
+          startTime,
+          endTime,
+          durationSeconds,
+          recordingErrorStatus:
+            typeof entry.recordingErrorStatus === "string" ? entry.recordingErrorStatus : null,
+          channels
+        };
+      })
+    );
+
+    return {
+      available: true,
+      pending: false,
+      error: null,
+      items: items.filter((item) => item.id)
+    };
+  } catch (error) {
+    if (error instanceof AppError) {
+      if (error.statusCode === 404) {
+        return { available: true, pending: false, error: null, items: [] };
+      }
+      if (error.statusCode === 403) {
+        return {
+          available: false,
+          pending: false,
+          error: "Sin permisos en Genesys Cloud para consultar grabaciones (recording:recording:view).",
+          items: []
+        };
+      }
+    }
+    return {
+      available: false,
+      pending: false,
+      error: error instanceof Error ? error.message : "No se pudieron consultar las grabaciones.",
+      items: []
+    };
+  }
+}
+
 export async function diagnoseConversation(
   organizationId: string,
   conversationId: string
@@ -279,7 +419,7 @@ export async function diagnoseConversation(
 
   const startDate = typeof details.conversationStart === "string" ? details.conversationStart : null;
   const endDate = typeof details.conversationEnd === "string" ? details.conversationEnd : null;
-  const [queueNames, sipTrace] = await Promise.all([
+  const [queueNames, sipTrace, recordings] = await Promise.all([
     Promise.all(
       queueIds.slice(0, 15).map(async (queueId) => {
         try {
@@ -293,7 +433,8 @@ export async function diagnoseConversation(
         }
       })
     ),
-    fetchSipTrace(organizationId, conversationId, startDate, endDate)
+    fetchSipTrace(organizationId, conversationId, startDate, endDate),
+    fetchConversationRecordings(organizationId, conversationId)
   ]);
 
   const duration =
@@ -391,6 +532,7 @@ export async function diagnoseConversation(
       party: typeof disconnectSegment?.disconnectBy === "string" ? disconnectSegment.disconnectBy : null
     },
     sipTrace,
+    recordings,
     rawAvailable: true
   };
 }

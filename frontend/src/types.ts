@@ -60,6 +60,49 @@ export interface SipTraceMessage {
   callId: string | null;
   cseq: string | null;
   userAgent: string | null;
+  fromTag?: string | null;
+  correlationId?: string | null;
+  node?: string | null;
+  sourceIp?: string | null;
+  destinationIp?: string | null;
+  isRetransmission?: boolean;
+}
+
+export type PcapSeverity = "Falla" | "Anomalía" | "Advertencia" | "Normal";
+
+export interface PcapFinding {
+  id: string;
+  severity: PcapSeverity;
+  category:
+    | "Señalización SIP"
+    | "Retransmisión / Red"
+    | "Autenticación SIP"
+    | "Desconexión"
+    | "Calidad RTP / Media"
+    | "Trazas";
+  title: string;
+  detail: string;
+  recommendation: string;
+}
+
+export interface PcapAnalysis {
+  overallStatus: PcapSeverity | "Sin trazas";
+  summary: string;
+  stats: {
+    totalMessages: number;
+    callIdsCount: number;
+    requestsCount: number;
+    responsesCount: number;
+    retransmissionsCount: number;
+    errorResponsesCount: number;
+    authChallengesCount: number;
+    mediaCodecs: string[];
+    maxLatencyMs: number | null;
+    packetLossPercent: number | null;
+    handshakeComplete: boolean;
+    cleanBye: boolean;
+  };
+  findings: PcapFinding[];
 }
 
 export interface ConversationDiagnosis {
@@ -108,8 +151,15 @@ export interface ConversationDiagnosis {
   sipTrace?: {
     available: boolean;
     error: string | null;
+    endpoints?: {
+      externalIps: string[];
+      trunkConfiguredIps: string[];
+      genesysIps: string[];
+      genesysDomains: string[];
+    };
     messages: SipTraceMessage[];
   };
+  pcapAnalysis?: PcapAnalysis;
   recordings?: {
     available: boolean;
     pending: boolean;
@@ -176,6 +226,7 @@ export interface OAuthClientSummary {
   registeredRedirectUri: string[];
   roles: string[];
   allDivisions: boolean;
+  dateCreated: string | null;
   dateModified: string | null;
   serviceUsage: string;
   securityRisk: "Crítico" | "Advertencia" | "Seguro";
@@ -210,6 +261,9 @@ export interface DataActionsData {
     errorPercent: number | null;
     errors429: number | null;
     errors5xx: number | null;
+    metricsAvailable?: boolean;
+    metricsForbidden?: boolean;
+    metricsError?: string | null;
   };
   platformHealth: PlatformHealthSummary;
   oauthClients: OAuthClientSummary[];
@@ -232,11 +286,33 @@ export interface WallboardCard {
   ambiente: string;
   overallStatus: ServiceStatus;
   generatedAt: string | null;
+  availability: {
+    analytics: boolean;
+    queueObservations: boolean;
+    realTimeCalls: boolean;
+    voiceQuality: boolean;
+    agents: boolean;
+    trunks: boolean;
+    edges: boolean;
+    alerts: boolean;
+    recentChanges: boolean;
+    realTimeSampleSize: number;
+    realTimeSampleTotal: number | null;
+    realTimeSampleTruncated: boolean;
+    analyticsForbidden?: boolean;
+    queueObservationsForbidden?: boolean;
+    realTimeCallsForbidden?: boolean;
+    agentsForbidden?: boolean;
+    trunksForbidden?: boolean;
+    edgesForbidden?: boolean;
+  };
   slaPercent: number | null;
+  slaNumerator: number;
+  slaDenominator: number;
   waitingInteractions: number;
   maxWaitSeconds: number;
-  averageAnswerSeconds: number;
-  averageHandleSeconds: number;
+  averageAnswerSeconds: number | null;
+  averageHandleSeconds: number | null;
   interactingCalls: number;
   offeredCalls: number;
   answeredCalls: number;
@@ -259,6 +335,7 @@ export interface WallboardCard {
   edgesOperative: number;
   errors429: number;
   errors5xx: number;
+  apiTelemetryWindowStartedAt: string;
   alertsCount: number;
   criticalAlertsCount: number;
   alerts: MonitoringSnapshot["alerts"];
@@ -270,12 +347,34 @@ export interface MonitoringSnapshot {
   organizationId: string;
   generatedAt: string;
   overallStatus: ServiceStatus;
+  availability: {
+    analytics: boolean;
+    queueObservations: boolean;
+    realTimeCalls: boolean;
+    voiceQuality: boolean;
+    agents: boolean;
+    trunks: boolean;
+    edges: boolean;
+    alerts: boolean;
+    recentChanges: boolean;
+    realTimeSampleSize: number;
+    realTimeSampleTotal: number | null;
+    realTimeSampleTruncated: boolean;
+    analyticsForbidden?: boolean;
+    queueObservationsForbidden?: boolean;
+    realTimeCallsForbidden?: boolean;
+    agentsForbidden?: boolean;
+    trunksForbidden?: boolean;
+    edgesForbidden?: boolean;
+  };
   summary: {
     waitingInteractions: number;
     maxWaitSeconds: number;
-    averageAnswerSeconds?: number;
-    averageHandleSeconds?: number;
+    averageAnswerSeconds: number | null;
+    averageHandleSeconds: number | null;
     slaPercent: number | null;
+    slaNumerator: number;
+    slaDenominator: number;
     interactingCalls: number;
     offeredCalls?: number;
     answeredCalls?: number;
@@ -357,9 +456,59 @@ export interface MonitoringSnapshot {
   }>;
   recentChanges: Array<{
     id: string;
-    time: string;
-    category: "Architect" | "Call Route" | "Data Table" | "Trunk" | "Edge" | "OAuth";
+    time: string | null;
+    category: "Architect" | "Call Route" | "Data Table" | "Trunk" | "Edge" | "OAuth" | "Otro";
     action: string;
     detail: string;
   }>;
+  recentChangesError: string | null;
+}
+
+export type FlowContainmentMode = "flow_outcomes" | "disconnect_vs_exit";
+export type FlowContainmentSummaryMode = FlowContainmentMode | "mixed";
+
+export interface FlowContainmentAlert {
+  severity: "Crítica" | "Advertencia" | "Info";
+  pattern: "SUDDEN_DROP" | "FAILURE_ESCAPE_SPIKE" | "RETRY_LOOP" | "NO_OUTCOMES";
+  flowName: string;
+  message: string;
+}
+
+export interface FlowContainmentItem {
+  flowId: string;
+  flowName: string;
+  flowType: string;
+  mediaType: string;
+  mode: FlowContainmentMode;
+  totalEntries: number;
+  effectiveContainment: number;
+  botAbandonment: number;
+  controlledEscape: number;
+  failureEscape: number;
+  totalExits: number;
+  netContainmentPercent: number | null;
+  recentContainmentPercent: number | null;
+  failureEscapePercent: number | null;
+  avgFlowSeconds: number;
+  recentAvgFlowSeconds: number;
+  status: "Operativo" | "Advertencia" | "Crítico" | "Sin datos";
+}
+
+export interface FlowContainmentSummary {
+  available: boolean;
+  error: string | null;
+  windowHours: number;
+  hasConfiguredOutcomes: boolean;
+  mode: FlowContainmentSummaryMode;
+  totalEntries: number;
+  effectiveContainment: number;
+  botAbandonment: number;
+  controlledEscape: number;
+  failureEscape: number;
+  totalExits: number;
+  netContainmentPercent: number | null;
+  failureEscapePercent: number | null;
+  avgFlowSeconds: number;
+  alerts: FlowContainmentAlert[];
+  flows: FlowContainmentItem[];
 }

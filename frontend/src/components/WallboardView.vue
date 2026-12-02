@@ -77,8 +77,12 @@ const globalTotals = computed(() => {
   let agentsOnBreak = 0;
   let alerts = 0;
   let criticalAlerts = 0;
-  let slaSum = 0;
-  let slaCount = 0;
+  let slaNumerator = 0;
+  let slaDenominator = 0;
+  let analyticsOrgs = 0;
+  let queueOrgs = 0;
+  let agentOrgs = 0;
+  let alertOrgs = 0;
 
   for (const card of props.cards) {
     const status = props.normalizeStatus(card.overallStatus);
@@ -87,29 +91,39 @@ const globalTotals = computed(() => {
     else if (status === "Crítico") critical++;
     else noData++;
 
-    waiting += card.waitingInteractions ?? 0;
-    interacting += card.interactingCalls ?? 0;
-    offered += card.offeredCalls ?? 0;
-    answered += card.answeredCalls ?? 0;
-    abandoned += card.abandonedCalls ?? 0;
+    if (card.availability.queueObservations) {
+      queueOrgs++;
+      waiting += card.waitingInteractions;
+      interacting += card.interactingCalls;
+    }
 
-    const a = card.agents ?? { available: 0, onCall: 0, onBreak: 0, acw: 0 };
-    agentsAvailable += a.available;
-    agentsOnCall += a.onCall;
-    agentsAcw += a.acw;
-    agentsOnBreak += a.onBreak;
+    if (card.availability.analytics) {
+      analyticsOrgs++;
+      offered += card.offeredCalls;
+      answered += card.answeredCalls;
+      abandoned += card.abandonedCalls;
+      slaNumerator += card.slaNumerator;
+      slaDenominator += card.slaDenominator;
+    }
 
-    alerts += card.alertsCount ?? 0;
-    criticalAlerts += card.criticalAlertsCount ?? 0;
+    if (card.availability.agents) {
+      agentOrgs++;
+      agentsAvailable += card.agents.available;
+      agentsOnCall += card.agents.onCall;
+      agentsAcw += card.agents.acw;
+      agentsOnBreak += card.agents.onBreak;
+    }
 
-    if (typeof card.slaPercent === "number") {
-      slaSum += card.slaPercent;
-      slaCount++;
+    if (card.availability.alerts) {
+      alertOrgs++;
+      alerts += card.alertsCount;
+      criticalAlerts += card.criticalAlertsCount;
     }
   }
 
   const agentsTotal = agentsAvailable + agentsOnCall + agentsAcw + agentsOnBreak;
-  const avgSla = slaCount > 0 ? Number((slaSum / slaCount).toFixed(1)) : null;
+  const avgSla =
+    slaDenominator > 0 ? Number(((slaNumerator / slaDenominator) * 100).toFixed(1)) : null;
 
   return {
     totalOrgs: props.cards.length,
@@ -129,7 +143,11 @@ const globalTotals = computed(() => {
     agentsTotal,
     alerts,
     criticalAlerts,
-    avgSla
+    avgSla,
+    analyticsOrgs,
+    queueOrgs,
+    agentOrgs,
+    alertOrgs
   };
 });
 
@@ -157,23 +175,26 @@ const globalHealthDonut = computed(() =>
   )
 );
 
-const barChartOrgs = computed(() =>
-  props.visibleCards
-    .filter((c) => c.slaPercent !== null || (c.offeredCalls ?? 0) > 0 || totalAgents(c) > 0)
-    .slice(0, 10)
-);
+const barChartOrgs = computed(() => props.visibleCards);
 
 const maxTrafficChart = computed(() =>
-  Math.max(1, ...barChartOrgs.value.map((c) => c.answeredCalls + c.abandonedCalls))
+  Math.max(
+    1,
+    ...barChartOrgs.value
+      .filter((c) => c.availability.analytics)
+      .map((c) => Math.max(c.offeredCalls, c.answeredCalls + c.abandonedCalls))
+  )
 );
 
 function totalAgents(card: WallboardCard): number {
+  if (!card.availability.agents) return 0;
   const a = card.agents;
   if (!a) return 0;
   return a.available + a.onCall + a.acw + a.onBreak;
 }
 
 function cardAgentDonut(card: WallboardCard): DonutSegment[] {
+  if (!card.availability.agents) return [];
   const a = card.agents ?? { available: 0, onCall: 0, acw: 0, onBreak: 0 };
   return buildDonutSegments(
     [
@@ -216,7 +237,40 @@ function mosToneClass(mos: number | null): string {
 
 function barPct(value: number, max: number): string {
   if (!max || value <= 0) return "0%";
-  return `${Math.min(100, Math.max(2, Math.round((value / max) * 100)))}%`;
+  return `${Math.min(100, Math.max(0, Math.round((value / max) * 10_000) / 100))}%`;
+}
+
+function formatUpdatedAt(timestamp: string | null): string {
+  return timestamp ? `Actualizado ${new Date(timestamp).toLocaleTimeString()}` : "Sin actualización";
+}
+
+function forbiddenSources(card: WallboardCard): string[] {
+  const sources: string[] = [];
+  if (card.availability.analyticsForbidden) sources.push("Analytics");
+  if (card.availability.queueObservationsForbidden && !card.availability.analyticsForbidden) sources.push("Colas");
+  if (card.availability.agentsForbidden) sources.push("Agentes");
+  if (card.availability.realTimeCallsForbidden && !card.availability.analyticsForbidden) sources.push("Llamadas activas");
+  if (card.availability.trunksForbidden) sources.push("Troncales");
+  if (card.availability.edgesForbidden) sources.push("Edges");
+  return sources;
+}
+
+function unavailableSources(card: WallboardCard): string[] {
+  const sources: string[] = [];
+  if (!card.availability.analytics && !card.availability.analyticsForbidden) sources.push("Analytics");
+  if (!card.availability.queueObservations && !card.availability.queueObservationsForbidden) sources.push("Colas");
+  if (!card.availability.agents && !card.availability.agentsForbidden) sources.push("Agentes");
+  if (!card.availability.realTimeCalls && !card.availability.realTimeCallsForbidden) sources.push("Llamadas activas");
+  if (!card.availability.voiceQuality && !card.availability.realTimeCallsForbidden && !card.availability.analyticsForbidden) sources.push("Calidad de voz");
+  if (!card.availability.trunks && !card.availability.trunksForbidden) sources.push("Troncales");
+  if (!card.availability.edges && !card.availability.edgesForbidden) sources.push("Edges");
+  if (!card.availability.alerts) sources.push("Alertas");
+  if (!card.availability.recentChanges) sources.push("Auditoría");
+  return sources;
+}
+
+function trafficScale(card: WallboardCard): number {
+  return Math.max(1, card.offeredCalls, card.answeredCalls + card.abandonedCalls);
 }
 </script>
 
@@ -232,29 +286,29 @@ function barPct(value: number, max: number): string {
 
     <div class="wb-global-strip">
       <div class="wb-global-kpi">
-        <span>Organizaciones</span>
+        <span>Organizaciones configuradas</span>
         <strong>{{ globalTotals.totalOrgs }}</strong>
         <small>{{ globalTotals.operative }} op · {{ globalTotals.degraded }} deg · {{ globalTotals.critical }} crít</small>
       </div>
       <div class="wb-global-kpi">
         <span>En espera (global)</span>
-        <strong>{{ globalTotals.waiting }}</strong>
-        <small>{{ globalTotals.interacting }} activas ahora</small>
+        <strong>{{ globalTotals.queueOrgs ? globalTotals.waiting.toLocaleString() : "—" }}</strong>
+        <small>{{ globalTotals.queueOrgs ? `${globalTotals.interacting.toLocaleString()} activas` : "Sin datos de actividad" }} · datos {{ globalTotals.queueOrgs }}/{{ globalTotals.totalOrgs }}</small>
       </div>
       <div class="wb-global-kpi">
         <span>Tráfico 24h</span>
-        <strong>{{ globalTotals.offered.toLocaleString() }}</strong>
-        <small>Atend: {{ globalTotals.answered.toLocaleString() }} · Aband: {{ globalTotals.abandoned.toLocaleString() }}</small>
+        <strong>{{ globalTotals.analyticsOrgs ? globalTotals.offered.toLocaleString() : "—" }}</strong>
+        <small>{{ globalTotals.analyticsOrgs ? `Atend: ${globalTotals.answered.toLocaleString()} · Aband: ${globalTotals.abandoned.toLocaleString()}` : "Sin datos de Analytics" }} · datos {{ globalTotals.analyticsOrgs }}/{{ globalTotals.totalOrgs }}</small>
       </div>
       <div class="wb-global-kpi">
-        <span>Agentes conectados</span>
-        <strong>{{ globalTotals.agentsTotal }}</strong>
-        <small>{{ globalTotals.agentsAvailable }} disp · {{ globalTotals.agentsOnCall }} en llamada</small>
+        <span>Agentes con estado conocido</span>
+        <strong>{{ globalTotals.agentOrgs ? globalTotals.agentsTotal : "—" }}</strong>
+        <small>{{ globalTotals.agentOrgs ? `${globalTotals.agentsAvailable} disp · ${globalTotals.agentsOnCall} en llamada` : "Sin datos de presencia" }} · datos {{ globalTotals.agentOrgs }}/{{ globalTotals.totalOrgs }}</small>
       </div>
       <div class="wb-global-kpi">
         <span>Alertas activas</span>
-        <strong :class="globalTotals.criticalAlerts > 0 ? 'wb-tone-error' : ''">{{ globalTotals.alerts }}</strong>
-        <small>{{ globalTotals.criticalAlerts }} críticas · SLA prom: {{ globalTotals.avgSla !== null ? `${globalTotals.avgSla}%` : "—" }}</small>
+        <strong :class="globalTotals.criticalAlerts > 0 ? 'wb-tone-error' : ''">{{ globalTotals.alertOrgs ? globalTotals.alerts : "—" }}</strong>
+        <small>{{ globalTotals.criticalAlerts }} críticas · SLA global ponderado: {{ globalTotals.avgSla !== null ? `${globalTotals.avgSla}%` : "—" }} · alertas {{ globalTotals.alertOrgs }}/{{ globalTotals.totalOrgs }}</small>
       </div>
     </div>
 
@@ -280,14 +334,14 @@ function barPct(value: number, max: number): string {
               :stroke-dashoffset="seg.dashOffset"
               transform="rotate(-90 50 50)"
             />
-            <text x="50" y="48" text-anchor="middle" class="wb-donut-num">{{ globalTotals.agentsTotal }}</text>
+            <text x="50" y="48" text-anchor="middle" class="wb-donut-num">{{ globalTotals.agentOrgs ? globalTotals.agentsTotal : "—" }}</text>
             <text x="50" y="61" text-anchor="middle" class="wb-donut-sub">agentes</text>
           </svg>
           <div class="wb-donut-legend">
-            <div><i class="wb-dot wb-dot-avail"></i><span>Disponibles</span><strong>{{ globalTotals.agentsAvailable }}</strong></div>
-            <div><i class="wb-dot wb-dot-call"></i><span>En llamada</span><strong>{{ globalTotals.agentsOnCall }}</strong></div>
-            <div><i class="wb-dot wb-dot-acw"></i><span>ACW</span><strong>{{ globalTotals.agentsAcw }}</strong></div>
-            <div><i class="wb-dot wb-dot-break"></i><span>Pausa</span><strong>{{ globalTotals.agentsOnBreak }}</strong></div>
+            <div><i class="wb-dot wb-dot-avail"></i><span>Disponibles</span><strong>{{ globalTotals.agentOrgs ? globalTotals.agentsAvailable : "—" }}</strong></div>
+            <div><i class="wb-dot wb-dot-call"></i><span>En llamada</span><strong>{{ globalTotals.agentOrgs ? globalTotals.agentsOnCall : "—" }}</strong></div>
+            <div><i class="wb-dot wb-dot-acw"></i><span>ACW</span><strong>{{ globalTotals.agentOrgs ? globalTotals.agentsAcw : "—" }}</strong></div>
+            <div><i class="wb-dot wb-dot-break"></i><span>Pausa</span><strong>{{ globalTotals.agentOrgs ? globalTotals.agentsOnBreak : "—" }}</strong></div>
           </div>
         </div>
       </article>
@@ -338,25 +392,27 @@ function barPct(value: number, max: number): string {
               <div class="wb-bar-track" title="SLA %">
                 <div
                   class="wb-bar-fill"
-                  :style="{ width: `${org.slaPercent ?? 0}%`, background: slaColor(org.slaPercent) }"
+                  :style="{ width: `${org.availability.analytics ? Math.min(100, Math.max(0, org.slaPercent ?? 0)) : 0}%`, background: slaColor(org.slaPercent) }"
                 ></div>
               </div>
               <span class="wb-bar-val" :class="slaToneClass(org.slaPercent)">
-                {{ org.slaPercent !== null ? `${org.slaPercent.toFixed(0)}%` : "—" }}
+                {{ org.availability.analytics && org.slaPercent !== null ? `${org.slaPercent.toFixed(0)}%` : "—" }}
               </span>
             </div>
             <div class="wb-bar-track-group">
-              <div class="wb-bar-track wb-bar-stacked" :title="`Ofrecidas: ${org.offeredCalls} · Atendidas: ${org.answeredCalls} · Abandonadas: ${org.abandonedCalls}`">
+              <div class="wb-bar-track wb-bar-stacked" :title="org.availability.analytics ? `Ofrecidas: ${org.offeredCalls} · Atendidas: ${org.answeredCalls} · Abandonadas: ${org.abandonedCalls}` : 'Analytics sin datos'">
                 <div
+                  v-if="org.availability.analytics"
                   class="wb-bar-ans"
                   :style="{ width: barPct(org.answeredCalls, maxTrafficChart) }"
                 ></div>
                 <div
+                  v-if="org.availability.analytics"
                   class="wb-bar-abn"
                   :style="{ width: barPct(org.abandonedCalls, maxTrafficChart) }"
                 ></div>
               </div>
-              <span class="wb-bar-val">{{ org.answeredCalls + org.abandonedCalls }}</span>
+              <span class="wb-bar-val">{{ org.availability.analytics ? org.offeredCalls.toLocaleString() : "—" }}</span>
             </div>
           </div>
           <div class="wb-bars-caption">
@@ -420,7 +476,7 @@ function barPct(value: number, max: number): string {
         <div class="wallboard-card-heading">
           <div>
             <strong>{{ org.organizationName }}</strong>
-            <span class="wb-card-sub">{{ org.region }} · {{ org.ambiente }}</span>
+            <span class="wb-card-sub">{{ org.region }} · {{ org.ambiente }} · {{ formatUpdatedAt(org.generatedAt) }}</span>
           </div>
           <div class="wb-card-badges">
             <span class="cipher-chip" :class="org.criticalAlertsCount > 0 ? 'wb-chip-error' : ''">
@@ -430,6 +486,12 @@ function barPct(value: number, max: number): string {
               {{ normalizeStatus(org.overallStatus) }}
             </span>
           </div>
+        </div>
+        <div v-if="forbiddenSources(org).length" class="table-message wb-card-error">
+          Sin permisos OAuth para {{ forbiddenSources(org).join(" · ") }}.
+        </div>
+        <div v-if="unavailableSources(org).length" class="table-message wb-card-error">
+          Sin datos de {{ unavailableSources(org).join(" · ") }}; no se incluyen como cero.
         </div>
 
         <div v-if="org.error" class="table-message table-error wb-card-error">{{ org.error }}</div>
@@ -473,31 +535,31 @@ function barPct(value: number, max: number): string {
                   :stroke-dashoffset="seg.dashOffset"
                   transform="rotate(-90 30 30)"
                 />
-                <text x="30" y="34" text-anchor="middle" class="wb-mini-donut-text">{{ totalAgents(org) }}</text>
+                <text x="30" y="34" text-anchor="middle" class="wb-mini-donut-text">{{ org.availability.agents ? totalAgents(org) : "—" }}</text>
               </svg>
               <span>Agentes</span>
             </div>
 
             <div class="wb-traffic-bar-box">
               <div class="wb-traffic-bar-labels">
-                <span>Tráfico 24h: <strong>{{ org.offeredCalls }}</strong></span>
-                <small>Atend {{ org.answeredCalls }} · Aband {{ org.abandonedCalls }}</small>
+                <span>Tráfico 24h: <strong>{{ org.availability.analytics ? org.offeredCalls.toLocaleString() : "—" }}</strong></span>
+                <small>Atend {{ org.availability.analytics ? org.answeredCalls.toLocaleString() : "—" }} · Aband {{ org.availability.analytics ? org.abandonedCalls.toLocaleString() : "—" }}</small>
               </div>
               <div class="wb-bar-track wb-bar-stacked">
                 <div
                   class="wb-bar-ans"
-                  :style="{ width: barPct(org.answeredCalls, Math.max(1, org.answeredCalls + org.abandonedCalls)) }"
+                  :style="{ width: barPct(org.answeredCalls, trafficScale(org)) }"
                 ></div>
                 <div
                   class="wb-bar-abn"
-                  :style="{ width: barPct(org.abandonedCalls, Math.max(1, org.answeredCalls + org.abandonedCalls)) }"
+                  :style="{ width: barPct(org.abandonedCalls, trafficScale(org)) }"
                 ></div>
               </div>
               <div class="wb-agents-mini-legend">
-                <span><i class="wb-dot wb-dot-avail"></i>D {{ org.agents.available }}</span>
-                <span><i class="wb-dot wb-dot-call"></i>L {{ org.agents.onCall }}</span>
-                <span><i class="wb-dot wb-dot-acw"></i>A {{ org.agents.acw }}</span>
-                <span><i class="wb-dot wb-dot-break"></i>P {{ org.agents.onBreak }}</span>
+                <span><i class="wb-dot wb-dot-avail"></i>D {{ org.availability.agents ? org.agents.available : "—" }}</span>
+                <span><i class="wb-dot wb-dot-call"></i>L {{ org.availability.agents ? org.agents.onCall : "—" }}</span>
+                <span><i class="wb-dot wb-dot-acw"></i>A {{ org.availability.agents ? org.agents.acw : "—" }}</span>
+                <span><i class="wb-dot wb-dot-break"></i>P {{ org.availability.agents ? org.agents.onBreak : "—" }}</span>
               </div>
             </div>
           </div>
@@ -505,28 +567,30 @@ function barPct(value: number, max: number): string {
           <div class="wb-kpi-row">
             <div class="wb-kpi-box">
               <span>En espera</span>
-              <strong :class="org.waitingInteractions > 0 ? 'wb-tone-warn' : ''">{{ org.waitingInteractions }}</strong>
+              <strong :class="org.waitingInteractions > 0 ? 'wb-tone-warn' : ''">{{ org.availability.queueObservations ? org.waitingInteractions : "—" }}</strong>
             </div>
             <div class="wb-kpi-box">
               <span>Mayor esp.</span>
-              <strong>{{ formatWait(org.maxWaitSeconds) }}</strong>
+              <strong>{{ org.availability.queueObservations ? formatWait(org.maxWaitSeconds) : "—" }}</strong>
             </div>
             <div class="wb-kpi-box">
               <span>ASA</span>
-              <strong>{{ formatWait(org.averageAnswerSeconds) }}</strong>
+              <strong>{{ org.averageAnswerSeconds === null ? "—" : formatWait(org.averageAnswerSeconds) }}</strong>
             </div>
             <div class="wb-kpi-box">
               <span>AHT</span>
-              <strong>{{ formatWait(org.averageHandleSeconds) }}</strong>
+              <strong>{{ org.averageHandleSeconds === null ? "—" : formatWait(org.averageHandleSeconds) }}</strong>
             </div>
             <div class="wb-kpi-box">
               <span>Activas</span>
-              <strong>{{ org.interactingCalls }}</strong>
+              <strong>{{ org.availability.queueObservations ? org.interactingCalls : "—" }}</strong>
             </div>
             <div class="wb-kpi-box">
-              <span>MOS</span>
+              <span :title="org.availability.realTimeSampleTruncated ? `Muestra de ${org.availability.realTimeSampleSize} de ${org.availability.realTimeSampleTotal ?? 'total desconocido'} interacciones` : 'Métrica de calidad de voz de las interacciones consultadas'">
+                {{ org.availability.realTimeSampleTruncated ? `MOS · muestra ${org.availability.realTimeSampleSize}/${org.availability.realTimeSampleTotal ?? "+"}` : "MOS" }}
+              </span>
               <strong :class="mosToneClass(org.mosAverage)">
-                {{ org.mosAverage === null ? "—" : org.mosAverage.toFixed(2) }}
+                {{ !org.availability.voiceQuality || org.mosAverage === null ? "—" : org.mosAverage.toFixed(2) }}
               </strong>
             </div>
           </div>
@@ -535,6 +599,7 @@ function barPct(value: number, max: number): string {
             <span>
               Troncales:
               <strong v-if="org.telephonyDataSource === 'Sin permisos' && org.trunksTotal === 0" class="wb-tone-warn">Sin perm.</strong>
+              <strong v-else-if="!org.availability.trunks" class="wb-tone-warn">Sin datos</strong>
               <strong v-else :class="org.trunksTotal > 0 && org.trunksOperative < org.trunksTotal ? 'wb-tone-error' : ''">
                 {{ org.trunksOperative }}/{{ org.trunksTotal }}
               </strong>
@@ -542,11 +607,12 @@ function barPct(value: number, max: number): string {
             <span>
               Edges:
               <strong v-if="org.telephonyDataSource === 'Sin permisos' && org.edgesTotal === 0" class="wb-tone-warn">Sin perm.</strong>
+              <strong v-else-if="!org.availability.edges" class="wb-tone-warn">Sin datos</strong>
               <strong v-else :class="org.edgesTotal > 0 && org.edgesOperative < org.edgesTotal ? 'wb-tone-error' : ''">
                 {{ org.edgesOperative }}/{{ org.edgesTotal }}
               </strong>
             </span>
-            <span>API 429/5xx: <strong :class="org.errors429 + org.errors5xx > 0 ? 'wb-tone-error' : ''">{{ org.errors429 }}/{{ org.errors5xx }}</strong></span>
+            <span :title="`Telemetría local de Genesys desde ${new Date(org.apiTelemetryWindowStartedAt).toLocaleTimeString()}`">API 1 min 429/5xx: <strong :class="org.errors429 + org.errors5xx > 0 ? 'wb-tone-error' : ''">{{ org.errors429 }}/{{ org.errors5xx }}</strong></span>
           </div>
 
           <div v-if="org.topQueues.length" class="wb-queues">
@@ -567,6 +633,7 @@ function barPct(value: number, max: number): string {
               </span>
             </div>
           </div>
+          <div v-else-if="!org.availability.queueObservations" class="wb-queues-empty">{{ org.availability.queueObservationsForbidden ? "Sin permisos OAuth para observaciones de colas" : "Sin datos de observaciones de colas" }}</div>
           <div v-else class="wb-queues-empty">Sin colas críticas activas</div>
         </template>
       </button>

@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { computed } from "vue";
-import { AudioLines, GitCommitHorizontal, Users } from "@lucide/vue";
-import type { ConversationDiagnosis, SipTraceMessage } from "../../types";
+import { computed, ref } from "vue";
+import { AlertTriangle, AudioLines, Check, Copy, Download, GitCommitHorizontal, ShieldAlert, ShieldCheck, Users } from "@lucide/vue";
+import type { ConversationDiagnosis, PcapFinding, SipTraceMessage } from "../../types";
 import { formatDateTimeMedium, formatTimeSeconds, formatWait } from "../../utils/formatters";
-import MergedAudioPlayer from "../MergedAudioPlayer.vue";
+import MergedAudioPlayer, { type AudioSegment } from "../MergedAudioPlayer.vue";
 
 const props = defineProps<{
   conversationId: string;
@@ -19,6 +19,40 @@ const emit = defineEmits<{
 
 const sipMessages = computed(() => props.diagnosis?.sipTrace?.messages ?? []);
 
+const sipEndpoints = computed(() => props.diagnosis?.sipTrace?.endpoints ?? null);
+
+const externalEndpointIps = computed(() => {
+  const captured = sipEndpoints.value?.externalIps ?? [];
+  if (captured.length) return captured;
+  const fromMessages = sipMessages.value
+    .map((m) => (m.direction === "inbound_to_genesys" ? m.sourceIp : m.destinationIp))
+    .filter((ip): ip is string => Boolean(ip));
+  return [...new Set(fromMessages)];
+});
+
+const trunkFallbackIps = computed(() => {
+  if (externalEndpointIps.value.length > 0) return [];
+  return (sipEndpoints.value?.trunkConfiguredIps ?? []).slice(0, 4);
+});
+
+const genesysEndpointIps = computed(() => {
+  const ips = sipEndpoints.value?.genesysIps ?? [];
+  if (ips.length) return ips;
+  const fromMessages = sipMessages.value
+    .map((m) => (m.direction === "inbound_to_genesys" ? m.destinationIp : m.sourceIp))
+    .filter((ip): ip is string => Boolean(ip && /^\d{1,3}(?:\.\d{1,3}){3}/.test(ip)));
+  return [...new Set(fromMessages)];
+});
+
+const genesysEndpointDomains = computed(() => {
+  const doms = sipEndpoints.value?.genesysDomains ?? [];
+  if (doms.length) return doms;
+  const fromRuri = sipMessages.value
+    .map((msg) => msg.ruri?.split("@")[1])
+    .filter((domain): domain is string => Boolean(domain && /pure\.cloud|mypurecloud|genesys/i.test(domain)));
+  return [...new Set(fromRuri)];
+});
+
 const externalEndpointLabel = computed(() => {
   const firstExternal = sipMessages.value.find(
     (msg) => msg.direction === "inbound_to_genesys" && msg.userAgent
@@ -32,11 +66,7 @@ const genesysEndpointLabel = computed(() => {
   const firstGenesys = sipMessages.value.find(
     (msg) => msg.direction === "outbound_from_genesys" && msg.userAgent
   );
-  const firstDomain = sipMessages.value
-    .map((msg) => msg.ruri?.split("@")[1])
-    .find((domain) => domain && /pure\.cloud|mypurecloud|genesys/i.test(domain));
-  if (firstDomain && firstGenesys?.userAgent) return `${firstGenesys.userAgent} · ${firstDomain}`;
-  return firstGenesys?.userAgent ?? firstDomain ?? "Genesys Cloud SIP";
+  return firstGenesys?.userAgent ?? genesysEndpointDomains.value[0] ?? "Genesys Cloud SIP";
 });
 
 const sipCallIds = computed(() =>
@@ -49,6 +79,122 @@ function sipToneClass(msg: SipTraceMessage): string {
   if (msg.method === "BYE" || msg.method === "CANCEL") return "sip-tone-warn";
   if (msg.isResponse) return "sip-tone-info";
   return "sip-tone-req";
+}
+
+const recordingItems = computed(() => props.diagnosis?.recordings?.items ?? []);
+
+const playableRecordingSegments = computed<AudioSegment[]>(() =>
+  recordingItems.value
+    .filter((item) => item.channels.length > 0)
+    .map((item) => ({
+      id: item.id,
+      durationSeconds: item.durationSeconds,
+      channels: item.channels
+    }))
+);
+
+const consolidatedRecordingMeta = computed(() => {
+  const items = recordingItems.value;
+  if (!items.length) return null;
+
+  const playable = items.filter((item) => item.channels.length > 0);
+  const referenceItems = playable.length > 0 ? playable : items;
+  const first = referenceItems[0]!;
+
+  const fileState =
+    items.find((item) => item.fileState === "AVAILABLE")?.fileState ?? first.fileState ?? null;
+  const mediaLabel = [first.media, first.mediaSubtype].filter(Boolean).join(" · ");
+  const hasAnyDuration = referenceItems.some((item) => item.durationSeconds !== null);
+  const totalDurationSeconds = hasAnyDuration
+    ? referenceItems.reduce((sum, item) => sum + (item.durationSeconds ?? 0), 0)
+    : null;
+  const startTime = first.startTime;
+  const idLabel =
+    referenceItems.length > 1 ? `${first.id} (+${referenceItems.length - 1})` : first.id;
+  const allIdsTooltip = referenceItems.map((item) => item.id).join(", ");
+  const errorStatuses = [
+    ...new Set(items.map((item) => item.recordingErrorStatus).filter((s): s is string => Boolean(s)))
+  ];
+
+  return {
+    fileState,
+    mediaLabel,
+    totalDurationSeconds,
+    startTime,
+    idLabel,
+    allIdsTooltip,
+    errorStatuses
+  };
+});
+
+const pcap = computed(() => props.diagnosis?.pcapAnalysis ?? null);
+const onlyAnomalousSip = ref(false);
+const copiedPcap = ref(false);
+
+const visibleSipMessages = computed(() => {
+  if (!onlyAnomalousSip.value) return sipMessages.value;
+  return sipMessages.value.filter(
+    (msg) => msg.isRetransmission || /^[456]\d{2}$/.test(msg.method) || msg.method === "CANCEL"
+  );
+});
+
+function pcapBannerClass(status: string): string {
+  if (status === "Falla") return "pcap-status-falla";
+  if (status === "Anomalía") return "pcap-status-anomalia";
+  if (status === "Advertencia" || status === "Sin trazas") return "pcap-status-warn";
+  return "pcap-status-ok";
+}
+
+function pcapSevClass(sev: PcapFinding["severity"]): string {
+  if (sev === "Falla") return "pcap-sev-falla";
+  if (sev === "Anomalía") return "pcap-sev-anomalia";
+  if (sev === "Advertencia") return "pcap-sev-warn";
+  return "pcap-sev-ok";
+}
+
+async function copyPcapSummary(): Promise<void> {
+  if (!props.diagnosis || !pcap.value) return;
+  const lines = [
+    `Diagnóstico PCAP / SIP — Conversation ID: ${props.diagnosis.conversationId}`,
+    `Estado general: ${pcap.value.overallStatus}`,
+    `Resumen: ${pcap.value.summary}`,
+    `IP Origen/SBC: ${externalEndpointIps.value.join(", ") || trunkFallbackIps.value.join(", ") || "Sin datos"} · IP Nodo Genesys: ${genesysEndpointIps.value.join(", ") || genesysEndpointDomains.value.join(", ") || "Sin datos"}`,
+    `Mensajes: ${pcap.value.stats.totalMessages} (Req: ${pcap.value.stats.requestsCount}, Resp: ${pcap.value.stats.responsesCount}) · Retransmisiones: ${pcap.value.stats.retransmissionsCount} · Errores SIP: ${pcap.value.stats.errorResponsesCount}`,
+    `Códecs: ${pcap.value.stats.mediaCodecs.join(", ") || "Sin datos"} · Latencia máx.: ${pcap.value.stats.maxLatencyMs ?? "—"} ms · Pérdida paq.: ${pcap.value.stats.packetLossPercent ?? "—"}%`,
+    "",
+    "Hallazgos:",
+    ...pcap.value.findings.map(
+      (f, i) => `${i + 1}. [${f.severity.toUpperCase()} · ${f.category}] ${f.title}\n   Detalle: ${f.detail}\n   Acción: ${f.recommendation}`
+    )
+  ];
+  try {
+    await navigator.clipboard.writeText(lines.join("\n"));
+    copiedPcap.value = true;
+    setTimeout(() => { copiedPcap.value = false; }, 2200);
+  } catch { /* ignore clipboard failure */ }
+}
+
+function downloadPcapReport(): void {
+  if (!props.diagnosis) return;
+  const payload = {
+    exportedAt: new Date().toISOString(),
+    conversationId: props.diagnosis.conversationId,
+    conversationStart: props.diagnosis.conversationStart,
+    conversationEnd: props.diagnosis.conversationEnd,
+    originatingDirection: props.diagnosis.originatingDirection,
+    disconnect: props.diagnosis.disconnect,
+    minMos: props.diagnosis.minMos,
+    minRFactor: props.diagnosis.minRFactor,
+    pcapAnalysis: props.diagnosis.pcapAnalysis,
+    sipTrace: props.diagnosis.sipTrace
+  };
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `pcap-analysis-${props.diagnosis.conversationId}.json`;
+  a.click();
+  URL.revokeObjectURL(url);
 }
 </script>
 
@@ -107,47 +253,52 @@ function sipToneClass(msg: SipTraceMessage): string {
         <div v-else-if="!diagnosis.recordings?.items.length" class="table-message">
           No hay grabaciones registradas en Genesys Cloud para esta conversación.
         </div>
-        <div v-else class="recording-list">
-          <div v-for="rec in diagnosis.recordings.items" :key="rec.id" class="recording-item">
+        <div v-else-if="consolidatedRecordingMeta" class="recording-list">
+          <div class="recording-item">
             <div class="recording-meta">
               <span
                 class="cipher-chip"
                 :class="
-                  rec.fileState === 'AVAILABLE'
+                  consolidatedRecordingMeta.fileState === 'AVAILABLE'
                     ? 'recording-state-ok'
-                    : rec.fileState === 'DELETED'
+                    : consolidatedRecordingMeta.fileState === 'DELETED'
                       ? 'recording-state-error'
                       : 'recording-state-warn'
                 "
               >
-                Estado: {{ rec.fileState ?? "Desconocido" }}
+                Estado: {{ consolidatedRecordingMeta.fileState ?? "Desconocido" }}
               </span>
-              <span v-if="rec.media || rec.mediaSubtype" class="cipher-chip">
-                {{ [rec.media, rec.mediaSubtype].filter(Boolean).join(" · ") }}
+              <span v-if="consolidatedRecordingMeta.mediaLabel" class="cipher-chip">
+                {{ consolidatedRecordingMeta.mediaLabel }}
               </span>
-              <span v-if="rec.durationSeconds !== null" class="cipher-chip">
-                Duración: {{ formatWait(rec.durationSeconds) }}
+              <span v-if="consolidatedRecordingMeta.totalDurationSeconds !== null" class="cipher-chip">
+                Duración: {{ formatWait(consolidatedRecordingMeta.totalDurationSeconds) }}
               </span>
-              <span v-if="rec.startTime" class="cipher-chip">
-                Inicio: {{ formatTimeSeconds(rec.startTime) }}
+              <span v-if="consolidatedRecordingMeta.startTime" class="cipher-chip">
+                Inicio: {{ formatTimeSeconds(consolidatedRecordingMeta.startTime) }}
               </span>
-              <span class="cipher-chip">ID: {{ rec.id }}</span>
+              <span class="cipher-chip" :title="consolidatedRecordingMeta.allIdsTooltip">
+                ID: {{ consolidatedRecordingMeta.idLabel }}
+              </span>
             </div>
 
-            <div v-if="rec.recordingErrorStatus" class="table-message table-error">
-              Error de grabación en Genesys Cloud: {{ rec.recordingErrorStatus }}
+            <div v-if="consolidatedRecordingMeta.errorStatuses.length" class="table-message table-error">
+              Error de grabación en Genesys Cloud: {{ consolidatedRecordingMeta.errorStatuses.join(", ") }}
             </div>
 
-            <MergedAudioPlayer v-if="rec.channels.length" :channels="rec.channels" />
+            <MergedAudioPlayer
+              v-if="playableRecordingSegments.length"
+              :segments="playableRecordingSegments"
+            />
             <div v-else class="table-message">
-              <template v-if="rec.fileState === 'ARCHIVED'">
+              <template v-if="consolidatedRecordingMeta.fileState === 'ARCHIVED'">
                 La grabación está archivada en almacenamiento frío (ARCHIVED) y requiere restauración en Genesys Cloud para reproducirse.
               </template>
-              <template v-else-if="rec.fileState === 'DELETED'">
+              <template v-else-if="consolidatedRecordingMeta.fileState === 'DELETED'">
                 La grabación fue eliminada (DELETED) por política de retención o purga manual.
               </template>
               <template v-else>
-                No hay enlace de audio disponible todavía para esta grabación (estado: {{ rec.fileState ?? "Desconocido" }}).
+                No hay enlace de audio disponible todavía para esta grabación (estado: {{ consolidatedRecordingMeta.fileState ?? "Desconocido" }}).
               </template>
             </div>
           </div>
@@ -156,50 +307,184 @@ function sipToneClass(msg: SipTraceMessage): string {
     </div>
     <div v-if="diagnosis" class="diagnosis-sip-panel">
       <article class="panel">
-        <div class="panel-heading">
+        <div class="panel-heading srtp-heading">
           <div>
-            <span class="eyebrow">PCAP · SIP TRACE REAL</span>
-            <h3>Diagrama de flujo SIP ({{ sipMessages.length }} mensajes)</h3>
+            <span class="eyebrow">PCAP · ANÁLISIS COMPLETO SIP &amp; RTP</span>
+            <h3>Diagnóstico PCAP y flujo SIP ({{ sipMessages.length }} mensajes)</h3>
           </div>
-          <GitCommitHorizontal :size="18" />
+          <div class="da-controls">
+            <button
+              v-if="pcap"
+              type="button"
+              class="da-filter-btn"
+              @click="copyPcapSummary"
+            >
+              <Check v-if="copiedPcap" :size="13" />
+              <Copy v-else :size="13" />
+              {{ copiedPcap ? "Copiado" : "Copiar diagnóstico" }}
+            </button>
+            <button
+              v-if="pcap"
+              type="button"
+              class="da-filter-btn"
+              @click="downloadPcapReport"
+            >
+              <Download :size="13" />
+              Exportar JSON
+            </button>
+            <GitCommitHorizontal :size="18" />
+          </div>
         </div>
 
-        <div v-if="diagnosis.sipTrace && !diagnosis.sipTrace.available" class="table-message table-error">
+        <!-- Resumen ejecutivo del PCAP -->
+        <div v-if="pcap" class="pcap-analysis-wrap">
+          <div class="pcap-summary-banner" :class="pcapBannerClass(pcap.overallStatus)" role="status">
+            <div class="pcap-summary-left">
+              <ShieldAlert v-if="pcap.overallStatus === 'Falla' || pcap.overallStatus === 'Anomalía'" :size="18" />
+              <AlertTriangle v-else-if="pcap.overallStatus === 'Advertencia' || pcap.overallStatus === 'Sin trazas'" :size="18" />
+              <ShieldCheck v-else :size="18" />
+              <div>
+                <span class="pcap-verdict-badge" :class="pcapBannerClass(pcap.overallStatus)">
+                  {{ pcap.overallStatus.toUpperCase() }}
+                </span>
+                <strong class="pcap-summary-text">{{ pcap.summary }}</strong>
+              </div>
+            </div>
+          </div>
+
+          <!-- Métricas técnicas PCAP / RTP -->
+          <div class="pcap-stats-grid">
+            <div>
+              <span>Paquetes SIP</span>
+              <strong>{{ pcap.stats.totalMessages }} ({{ pcap.stats.requestsCount }} req / {{ pcap.stats.responsesCount }} resp)</strong>
+            </div>
+            <div>
+              <span>Retransmisiones</span>
+              <strong :class="pcap.stats.retransmissionsCount > 0 ? 'pcap-val-warn' : 'pcap-val-ok'">
+                {{ pcap.stats.retransmissionsCount }}
+              </strong>
+            </div>
+            <div>
+              <span>Errores SIP (4xx-6xx)</span>
+              <strong :class="pcap.stats.errorResponsesCount > 0 ? 'pcap-val-crit' : 'pcap-val-ok'">
+                {{ pcap.stats.errorResponsesCount }}
+              </strong>
+            </div>
+            <div>
+              <span>Handshake / Cierre</span>
+              <strong class="pcap-status-inline">
+                <span :class="pcap.stats.handshakeComplete ? 'pcap-val-ok' : 'pcap-val-warn'">
+                  <Check v-if="pcap.stats.handshakeComplete" :size="14" />
+                  {{ pcap.stats.handshakeComplete ? "200+ACK" : "Sin 200+ACK" }}
+                </span>
+                <span>·</span>
+                <span :class="pcap.stats.cleanBye ? 'pcap-val-ok' : ''">
+                  <Check v-if="pcap.stats.cleanBye" :size="14" />
+                  {{ pcap.stats.cleanBye ? "BYE 200 OK" : "Sin BYE 200" }}
+                </span>
+              </strong>
+            </div>
+            <div>
+              <span>Códecs RTP</span>
+              <strong>{{ pcap.stats.mediaCodecs.join(", ") || "Sin datos" }}</strong>
+            </div>
+            <div>
+              <span>Latencia máx. / Pérdida</span>
+              <strong>
+                {{ pcap.stats.maxLatencyMs === null ? "Sin datos" : `${pcap.stats.maxLatencyMs} ms` }}
+                ·
+                {{ pcap.stats.packetLossPercent === null ? "—" : `${pcap.stats.packetLossPercent}%` }}
+              </strong>
+            </div>
+          </div>
+
+          <!-- Lista de hallazgos: fallas, anomalías y advertencias -->
+          <div class="pcap-findings">
+            <div
+              v-for="finding in pcap.findings"
+              :key="finding.id"
+              class="pcap-finding-row"
+              :class="pcapSevClass(finding.severity)"
+            >
+              <div class="pcap-finding-head">
+                <span class="pcap-sev-pill" :class="pcapSevClass(finding.severity)">{{ finding.severity }}</span>
+                <span class="pcap-cat-chip">{{ finding.category }}</span>
+                <strong>{{ finding.title }}</strong>
+              </div>
+              <p class="pcap-finding-detail">{{ finding.detail }}</p>
+              <p class="pcap-finding-rec"><strong>Acción:</strong> {{ finding.recommendation }}</p>
+            </div>
+          </div>
+        </div>
+
+        <div v-if="diagnosis.sipTrace && !diagnosis.sipTrace.available && !pcap" class="table-message table-error">
           {{ diagnosis.sipTrace.error ?? "No se pudieron obtener las trazas SIP para esta conversación." }}
+        </div>
+        <div v-else-if="diagnosis.sipTrace && !diagnosis.sipTrace.available" class="table-message">
+          Diagrama SIP no disponible para esta conversación (ver detalle arriba).
         </div>
         <div v-else-if="!sipMessages.length" class="table-message">
           No hay paquetes SIP registrados en Genesys Cloud para esta conversación.
         </div>
         <div v-else class="sip-ladder">
-          <div v-if="sipCallIds.length" class="sip-callids">
-            <span v-for="cid in sipCallIds" :key="cid" class="cipher-chip">Call-ID: {{ cid }}</span>
+          <div class="sip-toolbar">
+            <div v-if="sipCallIds.length" class="sip-callids">
+              <span v-for="cid in sipCallIds" :key="cid" class="cipher-chip">Call-ID: {{ cid }}</span>
+            </div>
+            <button
+              v-if="pcap && (pcap.stats.retransmissionsCount > 0 || pcap.stats.errorResponsesCount > 0)"
+              type="button"
+              class="da-filter-btn"
+              :class="{ active: onlyAnomalousSip }"
+              @click="onlyAnomalousSip = !onlyAnomalousSip"
+            >
+              <AlertTriangle :size="13" />
+              Solo errores / retransmisiones ({{ sipMessages.filter((m) => m.isRetransmission || /^[456]\d{2}$/.test(m.method) || m.method === 'CANCEL').length }})
+            </button>
           </div>
           <div class="sip-endpoints">
             <div class="sip-node">
               <span class="eyebrow">ORIGEN / SBC</span>
               <strong>{{ externalEndpointLabel }}</strong>
+              <div v-if="externalEndpointIps.length || trunkFallbackIps.length" class="sip-ip-list">
+                <span v-for="ip in externalEndpointIps" :key="ip" class="sip-ip-chip">IP: {{ ip }}</span>
+                <span v-for="tip in trunkFallbackIps" :key="tip" class="sip-ip-chip sip-ip-chip-muted">SBC Troncal: {{ tip }}</span>
+              </div>
+              <span v-else class="sip-ip-empty">IP externa no expuesta en Call-ID / R-URI</span>
             </div>
             <div class="sip-node sip-node-right">
               <span class="eyebrow">GENESYS CLOUD</span>
               <strong>{{ genesysEndpointLabel }}</strong>
+              <div v-if="genesysEndpointIps.length || genesysEndpointDomains.length" class="sip-ip-list sip-ip-list-right">
+                <span v-for="gip in genesysEndpointIps" :key="gip" class="sip-ip-chip">Nodo SIP: {{ gip }}</span>
+                <span v-for="dom in genesysEndpointDomains" :key="dom" class="sip-ip-chip sip-ip-chip-muted">{{ dom }}</span>
+              </div>
+              <span v-else class="sip-ip-empty">BYOC / Edge Genesys Cloud</span>
             </div>
           </div>
 
           <div class="sip-rows">
             <div
-              v-for="(msg, index) in sipMessages"
+              v-for="(msg, index) in visibleSipMessages"
               :key="`${msg.id}-${index}`"
               class="sip-row"
-              :class="msg.direction === 'inbound_to_genesys' ? 'dir-right' : 'dir-left'"
+              :class="[
+                msg.direction === 'inbound_to_genesys' ? 'dir-right' : 'dir-left',
+                { 'sip-row-retrans': msg.isRetransmission }
+              ]"
             >
               <div class="sip-seq">#{{ index + 1 }}</div>
               <div class="sip-lane">
                 <div class="sip-arrow-line" :class="sipToneClass(msg)">
                   <span class="sip-method-pill" :class="sipToneClass(msg)">{{ msg.label }}</span>
+                  <span v-if="msg.isRetransmission" class="sip-retrans-badge">RETRANSMISIÓN</span>
                   <span class="sip-arrow-shaft"></span>
                   <span class="sip-arrow-head">{{ msg.direction === "inbound_to_genesys" ? "▶" : "◀" }}</span>
                 </div>
                 <div class="sip-meta">
+                  <span v-if="msg.sourceIp || msg.destinationIp" class="sip-route-ip">
+                    {{ msg.sourceIp ?? "SBC" }} → {{ msg.destinationIp ?? "Genesys" }}
+                  </span>
                   <span v-if="msg.cseq">CSeq: {{ msg.cseq }}</span>
                   <span v-if="msg.fromUser || msg.toUser">{{ msg.fromUser ?? "—" }} → {{ msg.toUser ?? "—" }}</span>
                   <span v-if="msg.ruri">R-URI: {{ msg.ruri }}</span>

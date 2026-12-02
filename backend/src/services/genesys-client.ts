@@ -223,8 +223,20 @@ export async function genesysRequest<T>(
     if (response.status === 429) {
       throw new AppError("Genesys Cloud aplicó el límite de solicitudes.", 429, "GENESYS_RATE_LIMIT");
     }
+    let detailMessage = "";
+    try {
+      const errText = await response.text();
+      if (errText.trim()) {
+        const parsedErr = JSON.parse(errText) as { message?: unknown };
+        if (typeof parsedErr.message === "string" && parsedErr.message.trim()) {
+          detailMessage = `: ${parsedErr.message.trim().slice(0, 220)}`;
+        }
+      }
+    } catch {
+      // Ignora si el cuerpo de error no es JSON legible.
+    }
     throw new AppError(
-      `Genesys Cloud devolvió HTTP ${response.status}.`,
+      `Genesys Cloud devolvió HTTP ${response.status}${detailMessage}`,
       response.status,
       "GENESYS_HTTP_ERROR"
     );

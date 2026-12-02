@@ -62,6 +62,7 @@ export function useOperationsWallboard(cards: Ref<WallboardCard[]>) {
   }
 
   function formatAlertCount(card: WallboardCard): string {
+    if (!card.availability.alerts) return "Alertas sin datos";
     return `${card.alertsCount} alerta${card.alertsCount === 1 ? "" : "s"}`;
   }
 

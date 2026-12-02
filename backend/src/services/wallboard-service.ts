@@ -19,11 +19,14 @@ export interface WallboardCard {
   ambiente: string;
   overallStatus: ServiceStatus;
   generatedAt: string | null;
+  availability: MonitoringSnapshot["availability"];
   slaPercent: number | null;
+  slaNumerator: number;
+  slaDenominator: number;
   waitingInteractions: number;
   maxWaitSeconds: number;
-  averageAnswerSeconds: number;
-  averageHandleSeconds: number;
+  averageAnswerSeconds: number | null;
+  averageHandleSeconds: number | null;
   interactingCalls: number;
   offeredCalls: number;
   answeredCalls: number;
@@ -46,6 +49,7 @@ export interface WallboardCard {
   edgesOperative: number;
   errors429: number;
   errors5xx: number;
+  apiTelemetryWindowStartedAt: string;
   alertsCount: number;
   criticalAlertsCount: number;
   alerts: MonitoringSnapshot["alerts"];
@@ -122,7 +126,10 @@ export async function getWallboardCards(force = false): Promise<{ cards: Wallboa
           ambiente: organization.ambiente,
           overallStatus: snapshot.overallStatus,
           generatedAt: snapshot.generatedAt,
+          availability: snapshot.availability,
           slaPercent: snapshot.summary.slaPercent,
+          slaNumerator: snapshot.summary.slaNumerator,
+          slaDenominator: snapshot.summary.slaDenominator,
           waitingInteractions: snapshot.summary.waitingInteractions,
           maxWaitSeconds: snapshot.summary.maxWaitSeconds,
           averageAnswerSeconds: snapshot.summary.averageAnswerSeconds,
@@ -131,8 +138,8 @@ export async function getWallboardCards(force = false): Promise<{ cards: Wallboa
           offeredCalls: snapshot.summary.offeredCalls,
           answeredCalls: snapshot.summary.answeredCalls,
           abandonedCalls: snapshot.summary.abandonedCalls,
-          inboundCalls: snapshot.summary.inboundRealTimeCalls ?? snapshot.summary.inboundCalls,
-          outboundCalls: snapshot.summary.outboundRealTimeCalls ?? snapshot.summary.outboundCalls,
+          inboundCalls: snapshot.summary.inboundCalls,
+          outboundCalls: snapshot.summary.outboundCalls,
           agents: snapshot.summary.agents,
           mosAverage: snapshot.telephony.mosAverage,
           latencyMs: snapshot.telephony.latencyMs,
@@ -144,6 +151,7 @@ export async function getWallboardCards(force = false): Promise<{ cards: Wallboa
           edgesOperative: snapshot.telephony.edges.filter((e) => e.status === "Operativo").length,
           errors429: snapshot.integrations.rateLimits.errors429,
           errors5xx: snapshot.integrations.rateLimits.errors5xx,
+          apiTelemetryWindowStartedAt: snapshot.integrations.rateLimits.windowStartedAt,
           alertsCount: snapshot.alerts.length,
           criticalAlertsCount: snapshot.alerts.filter((a) => a.severity === "Crítica").length,
           alerts: snapshot.alerts,
@@ -157,7 +165,23 @@ export async function getWallboardCards(force = false): Promise<{ cards: Wallboa
           ambiente: organization.ambiente,
           overallStatus: "Sin datos" as const,
           generatedAt: null,
+          availability: {
+            analytics: false,
+            queueObservations: false,
+            realTimeCalls: false,
+            voiceQuality: false,
+            agents: false,
+            trunks: false,
+            edges: false,
+            alerts: false,
+            recentChanges: false,
+            realTimeSampleSize: 0,
+            realTimeSampleTotal: 0,
+            realTimeSampleTruncated: false
+          },
           slaPercent: null,
+          slaNumerator: 0,
+          slaDenominator: 0,
           waitingInteractions: 0,
           maxWaitSeconds: 0,
           averageAnswerSeconds: 0,
@@ -179,6 +203,7 @@ export async function getWallboardCards(force = false): Promise<{ cards: Wallboa
           edgesOperative: 0,
           errors429: 0,
           errors5xx: 0,
+          apiTelemetryWindowStartedAt: new Date().toISOString(),
           alertsCount: 0,
           criticalAlertsCount: 0,
           alerts: [],

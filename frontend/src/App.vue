@@ -7,6 +7,7 @@ import OrganizationSidebar from "./components/OrganizationSidebar.vue";
 import WallboardView from "./components/WallboardView.vue";
 import { useNocDashboard } from "./composables/useNocDashboard";
 import { useOperationsWallboard } from "./composables/useOperationsWallboard";
+import type { ServiceStatus } from "./types";
 
 const {
   organizations,
@@ -88,6 +89,16 @@ const sidebarAlertCounts = computed(() => {
   }
   return counts;
 });
+const sidebarStatuses = computed(() => {
+  const statuses: Record<string, ServiceStatus> = {};
+  for (const card of wallboardCards.value) {
+    statuses[card.organizationId] = card.overallStatus;
+  }
+  if (snapshot.value) {
+    statuses[snapshot.value.organizationId] = snapshot.value.overallStatus;
+  }
+  return statuses;
+});
 </script>
 
 <template>
@@ -101,6 +112,7 @@ const sidebarAlertCounts = computed(() => {
       :regions="regions"
       :loading="isLoadingOrganizations"
       :alert-counts="sidebarAlertCounts"
+      :status-by-organization="sidebarStatuses"
       @update:selected-id="selectedOrganizationId = $event"
       @update:search="search = $event"
       @update:selected-region="selectedRegion = $event"

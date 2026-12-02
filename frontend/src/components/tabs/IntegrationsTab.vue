@@ -131,6 +131,13 @@ function formatValidity(seconds: number | null): string {
   if (seconds >= 3600) return `${Math.round(seconds / 3600)} h`;
   return `${Math.round(seconds / 60)} min`;
 }
+
+function formatDateShort(iso: string | null): string {
+  if (!iso) return "—";
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "—";
+  return date.toLocaleDateString("es-ES", { day: "2-digit", month: "2-digit", year: "numeric" });
+}
 </script>
 
 <template>
@@ -142,28 +149,28 @@ function formatValidity(seconds: number | null): string {
   <div class="metrics-grid">
     <MetricCard
       label="Data Actions configuradas"
-      :value="dataActions?.total ?? 'Sin datos'"
+      :value="dataActions?.total ?? (/permiso/i.test(error) ? 'Sin permisos' : 'Sin datos')"
       :detail="`Región ${snapshot.telephony.platformRegion}`"
       :icon="Activity"
     />
     <MetricCard
       label="Ejecuciones (Hoy)"
-      :value="dataActions?.summary.executions == null ? 'Sin datos' : dataActions.summary.executions.toLocaleString('es-ES')"
+      :value="dataActions?.summary.executions == null ? (dataActions?.summary.metricsForbidden || /permiso/i.test(error) ? 'Sin permisos' : 'Sin datos') : dataActions.summary.executions.toLocaleString('es-ES')"
       :detail="`NOC: ${snapshot.integrations.rateLimits.requestsPerMinute ?? 0} req/min`"
       :icon="Activity"
       tone="green"
     />
     <MetricCard
       label="Error % (Hoy)"
-      :value="dataActions?.summary.errorPercent == null ? 'Sin datos' : `${dataActions.summary.errorPercent}%`"
+      :value="dataActions?.summary.errorPercent == null ? (dataActions?.summary.metricsForbidden || /permiso/i.test(error) ? 'Sin permisos' : 'Sin datos') : `${dataActions.summary.errorPercent}%`"
       :detail="`${dataActions?.summary.errorCount ?? 0} fallidas · 429: ${dataActions?.summary.errors429 ?? 0} · 5xx: ${dataActions?.summary.errors5xx ?? 0}`"
       :icon="AlertTriangle"
       :tone="(dataActions?.summary.errorCount ?? 0) > 0 ? 'red' : 'green'"
     />
     <MetricCard
       label="Latencia P95 (Hoy)"
-      :value="dataActions?.summary.percent95DurationSeconds == null ? 'Sin datos' : `${dataActions.summary.percent95DurationSeconds}s`"
-      :detail="`Prom. ${formatDuration(dataActions?.summary.averageDurationSeconds ?? null)} · P99 ${formatDuration(dataActions?.summary.percent99DurationSeconds ?? null)}`"
+      :value="dataActions?.summary.percent95DurationSeconds == null ? (dataActions?.summary.executions === 0 ? '—' : (dataActions?.summary.metricsForbidden || /permiso/i.test(error) ? 'Sin permisos' : 'Sin datos')) : `${dataActions.summary.percent95DurationSeconds}s`"
+      :detail="dataActions?.summary.executions === 0 ? 'Sin ejecuciones hoy' : `Prom. ${formatDuration(dataActions?.summary.averageDurationSeconds ?? null)} · P99 ${formatDuration(dataActions?.summary.percent99DurationSeconds ?? null)}`"
       :icon="X"
       tone="cyan"
     />
@@ -197,6 +204,7 @@ function formatValidity(seconds: number | null): string {
     <div v-else-if="error && !dataActions" class="table-message table-error">{{ error }}</div>
     <div v-else-if="dataActions" class="data-actions-panel">
       <div v-if="error" class="table-message table-error">{{ error }}</div>
+      <div v-else-if="dataActions.summary.metricsError" class="table-message table-error">{{ dataActions.summary.metricsError }}</div>
       <div class="data-table da-category-table">
         <div class="table-head">
           <span>Categoría / Data Action</span>
@@ -390,7 +398,8 @@ function formatValidity(seconds: number | null): string {
             <strong>{{ client.name }}</strong>
             <span class="trunk-state">
               {{ client.state === "active" ? "Activo" : "Inactivo" }}
-              <template v-if="client.dateModified"> · Mod. {{ formatTimeShort(client.dateModified) }}</template>
+              <template v-if="client.dateCreated"> · Creado {{ formatDateShort(client.dateCreated) }}</template>
+              <template v-if="client.dateModified"> · Mod. {{ formatDateShort(client.dateModified) }} {{ formatTimeShort(client.dateModified) }}</template>
             </span>
           </div>
           <span>{{ client.serviceUsage }}</span>
@@ -400,7 +409,14 @@ function formatValidity(seconds: number | null): string {
             <span v-if="client.allDivisions" class="da-status-pill">Todas las divisiones (*)</span>
           </div>
           <div class="da-action-info">
-            <span class="monospace">Token: {{ formatValidity(client.accessTokenValiditySeconds) }}</span>
+            <span
+              class="monospace"
+              title="Duración máxima configurada para cada token emitido por este cliente OAuth. Genesys Cloud no expone la fecha de emisión del token activo."
+            >TTL token: {{ formatValidity(client.accessTokenValiditySeconds) }}</span>
+            <span
+              v-if="client.accessTokenValiditySeconds !== null && client.accessTokenValiditySeconds > 86400"
+              class="trunk-state"
+            >Duración por emisión (sin fecha de expiración en API)</span>
             <span class="trunk-state">
               {{ client.allowedIPAddresses.length ? `IPs: ${client.allowedIPAddresses.join(", ")}` : "Sin restricción IP" }}
             </span>

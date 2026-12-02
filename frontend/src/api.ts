@@ -2,6 +2,7 @@ import type {
   CertificateAuthority,
   ConversationDiagnosis,
   DataActionsData,
+  FlowContainmentSummary,
   MonitoringSnapshot,
   Organization,
   RunbooksData,
@@ -103,6 +104,17 @@ export async function fetchDataActions(
 ): Promise<DataActionsData> {
   const result = await request<{ data: DataActionsData }>(
     `/api/data-actions?organizationId=${encodeURIComponent(organizationId)}`,
+    signal
+  );
+  return result.data;
+}
+
+export async function fetchFlowContainment(
+  organizationId: string,
+  signal?: AbortSignal
+): Promise<FlowContainmentSummary> {
+  const result = await request<{ data: FlowContainmentSummary }>(
+    `/api/flow-containment?organizationId=${encodeURIComponent(organizationId)}`,
     signal
   );
   return result.data;

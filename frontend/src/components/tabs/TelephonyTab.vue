@@ -19,18 +19,23 @@ const operationalExternalTrunks = computed(() =>
   externalTrunks.value.filter((trunk) => trunk.status === "Operativo").length
 );
 
-const saturatedTrunks = computed(() =>
-  externalTrunks.value.filter(
-    (trunk) => trunk.saturationPercent !== null && trunk.saturationPercent !== undefined && trunk.saturationPercent >= 80
-  )
+// Trunk saturation tiers (thresholds: 90 / 95 / 100 %)
+const trunks100 = computed(() =>
+  externalTrunks.value.filter((t) => (t.saturationPercent ?? 0) >= 100)
+);
+const trunks95 = computed(() =>
+  externalTrunks.value.filter((t) => (t.saturationPercent ?? 0) >= 95 && (t.saturationPercent ?? 0) < 100)
+);
+const trunks90 = computed(() =>
+  externalTrunks.value.filter((t) => (t.saturationPercent ?? 0) >= 90 && (t.saturationPercent ?? 0) < 95)
+);
+const hasTrunkSaturationAlert = computed(() =>
+  trunks100.value.length > 0 || trunks95.value.length > 0 || trunks90.value.length > 0
 );
 
+// Queue/agent saturation reason (non-trunk)
 const callFlowSaturationReason = computed(() => {
   const { waitingInteractions, maxWaitSeconds, agents } = props.snapshot.summary;
-  if (saturatedTrunks.value.length > 0) {
-    const maxSat = Math.max(...saturatedTrunks.value.map((t) => t.saturationPercent ?? 0));
-    return `Saturación en troncal externa (${maxSat}% de capacidad simultánea).`;
-  }
   if (waitingInteractions > 0 && agents.available === 0) {
     return `Saturación en flujo de llamadas: ${waitingInteractions} en espera sin agentes disponibles.`;
   }
@@ -39,6 +44,20 @@ const callFlowSaturationReason = computed(() => {
   }
   return "";
 });
+
+// Channel bar helpers
+function satBarWidth(trunk: { concurrentChannels?: number | null; maxConcurrentCalls?: number | null }): string {
+  if (!trunk.maxConcurrentCalls || !trunk.concurrentChannels) return "0%";
+  return Math.min(100, Math.round((trunk.concurrentChannels / trunk.maxConcurrentCalls) * 100)) + "%";
+}
+function satBarClass(pct: number | null | undefined): string {
+  if (pct == null) return "";
+  if (pct >= 100) return "bar-100";
+  if (pct >= 95)  return "bar-95";
+  if (pct >= 90)  return "bar-90";
+  if (pct >= 80)  return "bar-80";
+  return "bar-ok";
+}
 
 const filteredSrtpTrunks = computed(() => {
   const query = srtpSearch.value.trim().toLocaleLowerCase();
@@ -66,54 +85,89 @@ const hasPerTrunkMetrics = computed(() =>
   <div class="metrics-grid">
     <MetricCard
       label="Entrantes activas"
-      :value="snapshot.summary.inboundRealTimeCalls ?? 'Sin datos'"
-      :detail="`${snapshot.summary.inboundCalls} en últimas 24 h`"
+      :value="snapshot.summary.inboundRealTimeCalls ?? (snapshot.availability.realTimeCallsForbidden ? 'Sin permisos' : 'Sin datos')"
+      :detail="snapshot.availability.analytics ? `${snapshot.summary.inboundCalls} en últimas 24 h` : (snapshot.availability.analyticsForbidden ? 'Sin permisos de Analytics 24 h' : 'Sin datos de Analytics 24 h')"
       :icon="PhoneIncoming"
       tone="green"
     />
     <MetricCard
       label="Salientes activas"
-      :value="snapshot.summary.outboundRealTimeCalls ?? 'Sin datos'"
-      :detail="`${snapshot.summary.outboundCalls} en últimas 24 h`"
+      :value="snapshot.summary.outboundRealTimeCalls ?? (snapshot.availability.realTimeCallsForbidden ? 'Sin permisos' : 'Sin datos')"
+      :detail="snapshot.availability.analytics ? `${snapshot.summary.outboundCalls} en últimas 24 h` : (snapshot.availability.analyticsForbidden ? 'Sin permisos de Analytics 24 h' : 'Sin datos de Analytics 24 h')"
       :icon="PhoneOutgoing"
       tone="cyan"
     />
     <MetricCard
       label="En espera / EWT"
-      :value="snapshot.summary.waitingInteractions"
-      :detail="`Máx. ${formatWait(snapshot.summary.maxWaitSeconds)}`"
+      :value="snapshot.availability.queueObservations ? snapshot.summary.waitingInteractions : (snapshot.availability.queueObservationsForbidden ? 'Sin permisos' : 'Sin datos')"
+      :detail="snapshot.availability.queueObservations ? `Máx. ${formatWait(snapshot.summary.maxWaitSeconds)}` : (snapshot.availability.queueObservationsForbidden ? 'Sin permisos de observaciones de colas' : 'Sin datos de observaciones de colas')"
       :icon="Clock3"
-      :tone="snapshot.summary.waitingInteractions > 0 ? 'amber' : 'green'"
+      :tone="snapshot.availability.queueObservations && snapshot.summary.waitingInteractions > 0 ? 'amber' : 'green'"
     />
     <MetricCard
       label="Troncales externas"
-      :value="`${operationalExternalTrunks}/${externalTrunks.length}`"
-      :detail="`${snapshot.summary.interactingCalls} interactuando`"
+      :value="snapshot.availability.trunks ? `${operationalExternalTrunks}/${externalTrunks.length}` : (snapshot.availability.trunksForbidden || snapshot.telephony.dataSource === 'Sin permisos' ? 'Sin permisos' : 'Sin datos')"
+      :detail="snapshot.availability.queueObservations ? `${snapshot.summary.interactingCalls} interactuando` : (snapshot.availability.queueObservationsForbidden ? 'Sin permisos de observaciones de colas' : 'Sin datos de observaciones de colas')"
       :icon="Radio"
     />
   </div>
+  <!-- Trunk saturation alert panel -->
+  <div v-if="hasTrunkSaturationAlert" class="trunk-sat-panel" role="alert">
+    <div class="trunk-sat-panel-title">
+      <AlertTriangle :size="16" />
+      <strong>Alertas de saturación de troncales</strong>
+    </div>
+    <!-- 100% — total saturation -->
+    <div v-for="t in trunks100" :key="t.trunkId || t.name" class="trunk-sat-row sat-row-100">
+      <span class="sat-badge sat-badge-100">CRÍTICA 100%</span>
+      <span class="sat-row-name">{{ t.trunkBaseName || t.name }}</span>
+      <span class="sat-row-detail">{{ t.concurrentChannels ?? '?' }} / {{ t.maxConcurrentCalls ?? '?' }} canales — Saturación total. Llamadas serán rechazadas.</span>
+    </div>
+    <!-- 95–99% -->
+    <div v-for="t in trunks95" :key="t.trunkId || t.name" class="trunk-sat-row sat-row-95">
+      <span class="sat-badge sat-badge-95">CRÍTICA {{ t.saturationPercent }}%</span>
+      <span class="sat-row-name">{{ t.trunkBaseName || t.name }}</span>
+      <span class="sat-row-detail">{{ t.concurrentChannels ?? '?' }} / {{ t.maxConcurrentCalls ?? '?' }} canales — Capacidad casi agotada.</span>
+    </div>
+    <!-- 90–94% -->
+    <div v-for="t in trunks90" :key="t.trunkId || t.name" class="trunk-sat-row sat-row-90">
+      <span class="sat-badge sat-badge-90">ADVERTENCIA {{ t.saturationPercent }}%</span>
+      <span class="sat-row-name">{{ t.trunkBaseName || t.name }}</span>
+      <span class="sat-row-detail">{{ t.concurrentChannels ?? '?' }} / {{ t.maxConcurrentCalls ?? '?' }} canales — Monitorear de cerca.</span>
+    </div>
+  </div>
+  <!-- Queue / agent saturation (non-trunk) -->
   <div v-if="callFlowSaturationReason" class="table-message table-error" role="alert">
     <AlertTriangle :size="15" style="vertical-align: text-bottom; margin-right: 6px;" />
     <strong>Alerta de saturación:</strong> {{ callFlowSaturationReason }}
   </div>
-  <div v-if="snapshot.summary.realTimeCallsError" class="table-message table-error" role="status">
-    No se pudieron consultar las llamadas activas: {{ snapshot.summary.realTimeCallsError }}
+  <div
+    v-if="snapshot.summary.realTimeCallsError"
+    class="table-message"
+    :class="snapshot.availability.realTimeSampleTruncated ? 'table-warning' : 'table-error'"
+    role="status"
+  >
+    <strong>{{ snapshot.availability.realTimeSampleTruncated ? 'Conteo incompleto de llamadas activas:' : 'No se pudieron consultar las llamadas activas:' }}</strong>
+    {{ snapshot.summary.realTimeCallsError }}
   </div>
   <div class="content-grid">
     <article class="panel table-panel">
       <div class="panel-heading"><div><span class="eyebrow">CONECTIVIDAD</span><h3>Troncales SIP externas</h3></div><Radio :size="18" /></div>
-      <div v-if="!externalTrunks.length" class="table-message">
+      <div v-if="!snapshot.availability.trunks" class="table-message">
+        {{ snapshot.telephony.dataSource === "Sin permisos" ? "Sin permisos OAuth para consultar troncales externas." : "No se pudieron consultar las troncales." }}
+      </div>
+      <div v-else-if="!externalTrunks.length" class="table-message">
         {{ snapshot.telephony.dataSource === "Sin permisos" ? "Sin permisos OAuth para consultar troncales externas." : "No hay troncales externas registradas." }}
       </div>
       <div v-else-if="hasPerTrunkMetrics" class="data-table ext-trunk-table">
-        <div class="table-head"><span>Troncal</span><span>Entrantes</span><span>Salientes</span><span>Total activas</span><span>Uso</span><span>Estado</span></div>
+        <div class="table-head"><span>Troncal</span><span>Entrantes</span><span>Salientes</span><span>Total activas</span><span>Canales</span><span>Uso</span><span>Estado</span></div>
         <div
           v-for="trunk in externalTrunks"
           :key="trunk.trunkId || trunk.name"
           class="table-row"
           :class="{
             'trunk-saturated': trunk.saturationPercent != null && trunk.saturationPercent >= 95,
-            'trunk-warning': trunk.saturationPercent != null && trunk.saturationPercent >= 80 && trunk.saturationPercent < 95
+            'trunk-warning': trunk.saturationPercent != null && trunk.saturationPercent >= 90 && trunk.saturationPercent < 95
           }"
         >
           <div>
@@ -139,6 +193,20 @@ const hasPerTrunkMetrics = computed(() =>
                 : "—"
             }}</strong>
           </span>
+          <!-- Channel utilization bar -->
+          <span class="trunk-ch-bar-cell">
+            <span v-if="trunk.maxConcurrentCalls" class="trunk-ch-bar-wrap">
+              <span class="trunk-ch-bar-track">
+                <span
+                  class="trunk-ch-bar-fill"
+                  :class="satBarClass(trunk.saturationPercent)"
+                  :style="{ width: satBarWidth(trunk) }"
+                />
+              </span>
+              <span class="trunk-ch-label">{{ trunk.concurrentChannels ?? 0 }}/{{ trunk.maxConcurrentCalls }} ch</span>
+            </span>
+            <span v-else class="trunk-ch-nolimit">{{ trunk.concurrentChannels ?? 0 }} activas · Sin límite</span>
+          </span>
           <span>
             <span
               v-if="trunk.saturationPercent != null"
@@ -158,6 +226,7 @@ const hasPerTrunkMetrics = computed(() =>
           <span class="trunk-metric"><PhoneIncoming :size="13" /> {{ totalInbound }}</span>
           <span class="trunk-metric"><PhoneOutgoing :size="13" /> {{ totalOutbound }}</span>
           <span class="trunk-metric"><strong>{{ totalInbound + totalOutbound }}</strong></span>
+          <span />
           <span />
           <span />
         </div>
@@ -185,7 +254,10 @@ const hasPerTrunkMetrics = computed(() =>
     </article>
     <article class="panel table-panel">
       <div class="panel-heading"><div><span class="eyebrow">INFRAESTRUCTURA</span><h3>Edges y Sites</h3></div><Server :size="18" /></div>
-      <div v-if="!snapshot.telephony.edges.length" class="table-message">
+      <div v-if="!snapshot.availability.edges" class="table-message">
+        {{ snapshot.telephony.dataSource === "Sin permisos" ? "Sin permisos OAuth para consultar Edges." : "No se pudieron consultar los Edges." }}
+      </div>
+      <div v-else-if="!snapshot.telephony.edges.length" class="table-message">
         {{ snapshot.telephony.dataSource === "Sin permisos" ? "Sin permisos OAuth para consultar Edges." : "No hay Edges o Sites registrados." }}
       </div>
       <div v-else class="data-table">

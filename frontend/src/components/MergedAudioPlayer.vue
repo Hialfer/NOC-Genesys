@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
 import { Pause, Play, Volume2, VolumeX } from "@lucide/vue";
 
 export interface AudioChannel {
@@ -8,20 +8,124 @@ export interface AudioChannel {
   mediaUri: string;
 }
 
-const props = defineProps<{
+export interface AudioSegment {
+  id: string;
+  durationSeconds?: number | null;
   channels: AudioChannel[];
+}
+
+const props = defineProps<{
+  channels?: AudioChannel[];
+  segments?: AudioSegment[];
 }>();
 
+const normalizedSegments = computed<AudioSegment[]>(() => {
+  if (props.segments && props.segments.length > 0) {
+    return props.segments.filter((seg) => seg.channels.length > 0);
+  }
+  if (props.channels && props.channels.length > 0) {
+    return [{ id: "default", durationSeconds: null, channels: props.channels }];
+  }
+  return [];
+});
+
+const activeSegmentIndex = ref(0);
+const segmentDurations = ref<Record<number, number>>({});
 const audioRefs = ref<HTMLAudioElement[]>([]);
 const isPlaying = ref(false);
-const currentTime = ref(0);
-const duration = ref(0);
+const currentSegmentTime = ref(0);
+const pendingSeekInSegment = ref<number | null>(null);
+const autoPlayOnLoad = ref(false);
 const volume = ref(1);
 const isMuted = ref(false);
 const playbackRate = ref(1);
 const loadError = ref("");
 
 const rates = [1, 1.25, 1.5, 2];
+
+const activeSegment = computed<AudioSegment | null>(
+  () => normalizedSegments.value[activeSegmentIndex.value] ?? null
+);
+
+const activeChannels = computed<AudioChannel[]>(
+  () => activeSegment.value?.channels ?? []
+);
+
+function getSegmentDuration(index: number): number {
+  const measured = segmentDurations.value[index];
+  if (Number.isFinite(measured) && measured > 0) return measured;
+  const fallback = normalizedSegments.value[index]?.durationSeconds;
+  return typeof fallback === "number" && Number.isFinite(fallback) && fallback > 0 ? fallback : 0;
+}
+
+const segmentOffsets = computed<number[]>(() => {
+  const offsets: number[] = [];
+  let acc = 0;
+  for (let i = 0; i < normalizedSegments.value.length; i++) {
+    offsets.push(acc);
+    acc += getSegmentDuration(i);
+  }
+  return offsets;
+});
+
+const totalDuration = computed<number>(() =>
+  normalizedSegments.value.reduce((sum, _, idx) => sum + getSegmentDuration(idx), 0)
+);
+
+const globalCurrentTime = computed<number>(() => {
+  const offset = segmentOffsets.value[activeSegmentIndex.value] ?? 0;
+  return Math.min(totalDuration.value || Number.MAX_SAFE_INTEGER, offset + currentSegmentTime.value);
+});
+
+const progressPercent = computed(() => {
+  if (!totalDuration.value || totalDuration.value <= 0) return 0;
+  return Math.min(100, Math.max(0, (globalCurrentTime.value / totalDuration.value) * 100));
+});
+
+const primaryChannels = computed<AudioChannel[]>(() => {
+  const first = normalizedSegments.value[0];
+  return first ? first.channels : [];
+});
+
+const titleText = computed(() => {
+  const chCount = primaryChannels.value.length;
+  const segCount = normalizedSegments.value.length;
+  if (segCount > 1) {
+    return chCount > 1
+      ? `Audio mezclado (${chCount} canales · ${segCount} tramos)`
+      : `Audio unificado (${segCount} tramos)`;
+  }
+  return chCount > 1
+    ? `Audio mezclado (${chCount} canales)`
+    : (primaryChannels.value[0]?.label ?? "Audio de llamada");
+});
+
+const subtitleText = computed(() => {
+  const chNames = primaryChannels.value.map((c) => c.label).join(" + ");
+  if (normalizedSegments.value.length > 1) {
+    return chNames ? `Reproducción continua · ${chNames}` : "Reproducción continua de la llamada";
+  }
+  return primaryChannels.value.length > 1 ? chNames : "";
+});
+
+const downloadItems = computed(() => {
+  const multiSeg = normalizedSegments.value.length > 1;
+  return normalizedSegments.value.flatMap((seg, segIdx) =>
+    seg.channels.map((ch) => {
+      const chName = ch.channel === "0" ? "Canal 0" : ch.channel === "1" ? "Canal 1" : ch.channel;
+      const text = multiSeg
+        ? `Parte ${segIdx + 1} · ${chName}`
+        : seg.channels.length > 1
+          ? `Descargar ${chName}`
+          : "Descargar audio";
+      return {
+        key: `dl-${seg.id}-${segIdx}-${ch.channel}`,
+        mediaUri: ch.mediaUri,
+        text
+      };
+    })
+  );
+});
 
 function setAudioRef(el: unknown, index: number): void {
   if (el instanceof HTMLAudioElement) {
@@ -39,75 +143,18 @@ function formatClock(seconds: number): string {
   return `${mins}:${secs.toString().padStart(2, "0")}`;
 }
 
-const progressPercent = computed(() => {
-  if (!duration.value || duration.value <= 0) return 0;
-  return Math.min(100, Math.max(0, (currentTime.value / duration.value) * 100));
-});
-
-function onLoadedMetadata(): void {
-  const maxDur = activeAudios().reduce(
-    (max, audio) => (Number.isFinite(audio.duration) && audio.duration > max ? audio.duration : max),
-    0
-  );
-  if (maxDur > 0) duration.value = maxDur;
-}
-
-function onTimeUpdate(index: number): void {
-  if (index !== 0) return;
-  const primary = audioRefs.value[0];
-  if (!primary) return;
-  currentTime.value = primary.currentTime;
-
-  // Keep secondary channels synchronized within 120ms
-  for (let i = 1; i < audioRefs.value.length; i++) {
-    const secondary = audioRefs.value[i];
-    if (!secondary || secondary.ended) continue;
-    if (Math.abs(secondary.currentTime - primary.currentTime) > 0.12) {
-      secondary.currentTime = primary.currentTime;
-    }
-  }
-}
-
-function onEnded(): void {
-  const audios = activeAudios();
-  const allEnded = audios.every(
-    (audio) => audio.ended || (Number.isFinite(audio.duration) && audio.currentTime >= audio.duration - 0.15)
-  );
-  if (allEnded) {
-    isPlaying.value = false;
-  }
-}
-
-function onAudioError(): void {
-  loadError.value = "No se pudo cargar el audio de la grabación (el enlace puede haber expirado).";
-  isPlaying.value = false;
-}
-
-async function togglePlay(): Promise<void> {
+async function startActiveAudios(seekTime?: number): Promise<void> {
   const audios = activeAudios();
   if (!audios.length) return;
-  loadError.value = "";
-
-  if (isPlaying.value) {
-    audios.forEach((audio) => audio.pause());
-    isPlaying.value = false;
-    return;
-  }
-
-  // If already at end, restart from 0
-  if (duration.value > 0 && currentTime.value >= duration.value - 0.2) {
-    currentTime.value = 0;
-    audios.forEach((audio) => {
-      audio.currentTime = 0;
-    });
-  }
-
   try {
     audios.forEach((audio) => {
       audio.volume = isMuted.value ? 0 : volume.value;
+      audio.muted = isMuted.value;
       audio.playbackRate = playbackRate.value;
-      if (Math.abs(audio.currentTime - currentTime.value) > 0.12) {
-        audio.currentTime = currentTime.value;
+      if (typeof seekTime === "number" && Number.isFinite(seekTime)) {
+        audio.currentTime = seekTime;
+      } else if (Math.abs(audio.currentTime - currentSegmentTime.value) > 0.12) {
+        audio.currentTime = currentSegmentTime.value;
       }
     });
     await Promise.all(audios.map((audio) => audio.play()));
@@ -119,13 +166,131 @@ async function togglePlay(): Promise<void> {
   }
 }
 
-function onSeek(event: Event): void {
+async function onLoadedMetadata(): Promise<void> {
+  const maxDur = activeAudios().reduce(
+    (max, audio) => (Number.isFinite(audio.duration) && audio.duration > max ? audio.duration : max),
+    0
+  );
+  if (maxDur > 0) {
+    segmentDurations.value = { ...segmentDurations.value, [activeSegmentIndex.value]: maxDur };
+  }
+
+  if (pendingSeekInSegment.value !== null) {
+    const target = Math.min(pendingSeekInSegment.value, maxDur || pendingSeekInSegment.value);
+    pendingSeekInSegment.value = null;
+    currentSegmentTime.value = target;
+    activeAudios().forEach((audio) => {
+      audio.currentTime = target;
+    });
+  }
+
+  if (autoPlayOnLoad.value) {
+    autoPlayOnLoad.value = false;
+    await startActiveAudios(currentSegmentTime.value);
+  }
+}
+
+function onTimeUpdate(index: number): void {
+  if (index !== 0) return;
+  const primary = audioRefs.value[0];
+  if (!primary) return;
+  currentSegmentTime.value = primary.currentTime;
+
+  // Keep secondary channels synchronized within 120ms
+  for (let i = 1; i < audioRefs.value.length; i++) {
+    const secondary = audioRefs.value[i];
+    if (!secondary || secondary.ended) continue;
+    if (Math.abs(secondary.currentTime - primary.currentTime) > 0.12) {
+      secondary.currentTime = primary.currentTime;
+    }
+  }
+}
+
+async function switchToSegment(nextIndex: number, seekInSeg: number, shouldPlay: boolean): Promise<void> {
+  activeAudios().forEach((audio) => audio.pause());
+  audioRefs.value = [];
+  activeSegmentIndex.value = nextIndex;
+  currentSegmentTime.value = seekInSeg;
+  pendingSeekInSegment.value = seekInSeg > 0 ? seekInSeg : null;
+  autoPlayOnLoad.value = shouldPlay;
+  await nextTick();
+  if (shouldPlay && activeAudios().every((a) => a.readyState >= 1)) {
+    autoPlayOnLoad.value = false;
+    await startActiveAudios(seekInSeg);
+  }
+}
+
+async function onEnded(): Promise<void> {
+  const audios = activeAudios();
+  const allEnded = audios.every(
+    (audio) => audio.ended || (Number.isFinite(audio.duration) && audio.currentTime >= audio.duration - 0.15)
+  );
+  if (!allEnded) return;
+
+  if (activeSegmentIndex.value < normalizedSegments.value.length - 1) {
+    await switchToSegment(activeSegmentIndex.value + 1, 0, true);
+  } else {
+    isPlaying.value = false;
+  }
+}
+
+function onAudioError(): void {
+  loadError.value = "No se pudo cargar el audio de la grabación (el enlace puede haber expirado).";
+  isPlaying.value = false;
+  autoPlayOnLoad.value = false;
+}
+
+async function togglePlay(): Promise<void> {
+  if (!normalizedSegments.value.length) return;
+  loadError.value = "";
+
+  if (isPlaying.value) {
+    activeAudios().forEach((audio) => audio.pause());
+    isPlaying.value = false;
+    return;
+  }
+
+  // If already at end of entire call, restart from segment 0
+  if (totalDuration.value > 0 && globalCurrentTime.value >= totalDuration.value - 0.25) {
+    if (activeSegmentIndex.value !== 0) {
+      await switchToSegment(0, 0, true);
+      return;
+    }
+    currentSegmentTime.value = 0;
+    activeAudios().forEach((audio) => {
+      audio.currentTime = 0;
+    });
+  }
+
+  await startActiveAudios();
+}
+
+async function onSeek(event: Event): Promise<void> {
   const target = event.target as HTMLInputElement;
-  const nextTime = Number(target.value);
-  if (!Number.isFinite(nextTime)) return;
-  currentTime.value = nextTime;
+  const nextGlobal = Number(target.value);
+  if (!Number.isFinite(nextGlobal)) return;
+
+  let targetSeg = 0;
+  for (let i = 0; i < normalizedSegments.value.length; i++) {
+    const start = segmentOffsets.value[i] ?? 0;
+    const dur = getSegmentDuration(i);
+    if (nextGlobal <= start + dur || i === normalizedSegments.value.length - 1) {
+      targetSeg = i;
+      break;
+    }
+  }
+
+  const segOffset = segmentOffsets.value[targetSeg] ?? 0;
+  const timeInSeg = Math.max(0, nextGlobal - segOffset);
+
+  if (targetSeg !== activeSegmentIndex.value) {
+    await switchToSegment(targetSeg, timeInSeg, isPlaying.value);
+    return;
+  }
+
+  currentSegmentTime.value = timeInSeg;
   activeAudios().forEach((audio) => {
-    audio.currentTime = nextTime;
+    audio.currentTime = timeInSeg;
   });
 }
 
@@ -163,15 +328,21 @@ function stopAll(): void {
     audio.currentTime = 0;
   });
   isPlaying.value = false;
-  currentTime.value = 0;
-  duration.value = 0;
+  autoPlayOnLoad.value = false;
+  pendingSeekInSegment.value = null;
+  activeSegmentIndex.value = 0;
+  currentSegmentTime.value = 0;
+  segmentDurations.value = {};
   loadError.value = "";
 }
 
-watch(() => props.channels, () => {
-  audioRefs.value = [];
-  stopAll();
-});
+watch(
+  () => [props.segments, props.channels],
+  () => {
+    stopAll();
+    audioRefs.value = [];
+  }
+);
 
 onBeforeUnmount(() => {
   stopAll();
@@ -181,8 +352,8 @@ onBeforeUnmount(() => {
 <template>
   <div class="merged-player">
     <audio
-      v-for="(ch, index) in channels"
-      :key="`${ch.channel}-${ch.mediaUri}`"
+      v-for="(ch, index) in activeChannels"
+      :key="`${activeSegment?.id ?? 'seg'}-${ch.channel}-${ch.mediaUri}`"
       :ref="(el) => setAudioRef(el, index)"
       :src="ch.mediaUri"
       preload="metadata"
@@ -194,24 +365,20 @@ onBeforeUnmount(() => {
 
     <div class="merged-player-top">
       <div class="merged-player-title">
-        <strong>
-          {{ channels.length > 1 ? `Audio mezclado (${channels.length} canales)` : (channels[0]?.label ?? "Audio de llamada") }}
-        </strong>
-        <span v-if="channels.length > 1" class="merged-player-subtitle">
-          {{ channels.map((c) => c.label).join(" + ") }}
-        </span>
+        <strong>{{ titleText }}</strong>
+        <span v-if="subtitleText" class="merged-player-subtitle">{{ subtitleText }}</span>
       </div>
       <div class="merged-player-downloads">
         <a
-          v-for="ch in channels"
-          :key="`dl-${ch.channel}`"
-          :href="ch.mediaUri"
+          v-for="dl in downloadItems"
+          :key="dl.key"
+          :href="dl.mediaUri"
           target="_blank"
           rel="noopener noreferrer"
           download
           class="recording-download-link"
         >
-          {{ channels.length > 1 ? `Descargar ${ch.channel === "0" ? "Canal 0" : ch.channel === "1" ? "Canal 1" : ch.channel}` : "Descargar audio" }}
+          {{ dl.text }}
         </a>
       </div>
     </div>
@@ -227,15 +394,15 @@ onBeforeUnmount(() => {
         <Play v-else :size="16" />
       </button>
 
-      <span class="merged-time">{{ formatClock(currentTime) }} / {{ formatClock(duration) }}</span>
+      <span class="merged-time">{{ formatClock(globalCurrentTime) }} / {{ formatClock(totalDuration) }}</span>
 
       <input
         type="range"
         class="merged-seek"
         min="0"
-        :max="duration || 0"
+        :max="totalDuration || 0"
         step="0.1"
-        :value="currentTime"
+        :value="globalCurrentTime"
         :style="{ '--progress': `${progressPercent}%` }"
         aria-label="Posición de reproducción"
         @input="onSeek"

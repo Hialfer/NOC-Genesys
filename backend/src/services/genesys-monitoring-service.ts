@@ -10,9 +10,13 @@ interface PresenceSummary {
 }
 
 interface EdgeSummary {
+  id?: string;
   name: string;
   status: "Operativo" | "Degradado" | "Crítico" | "Sin datos";
   region: string;
+  onlineStatus?: string | null;
+  statusCode?: string | null;
+  architecture?: "Edge" | "BYOC Cloud Site";
 }
 
 export interface CriticalQueueSummary {
@@ -61,7 +65,8 @@ interface AnalyticsSummary {
 async function fetchPagedEntities<T>(
   organizationId: string,
   pathWithQuery: string,
-  maxPages = 100
+  maxPages = 100,
+  signal?: AbortSignal
 ): Promise<T[]> {
   const entities: T[] = [];
   const separator = pathWithQuery.includes("?") ? "&" : "?";
@@ -69,7 +74,8 @@ async function fetchPagedEntities<T>(
   for (let pageNumber = 1; pageNumber <= maxPages; pageNumber++) {
     const body = await genesysRequest<{ entities?: T[]; pageCount?: number }>(
       organizationId,
-      `${pathWithQuery}${separator}pageNumber=${pageNumber}`
+      `${pathWithQuery}${separator}pageNumber=${pageNumber}`,
+      { signal }
     );
     entities.push(...(body.entities ?? []));
     if (!body.pageCount || pageNumber >= body.pageCount) break;
@@ -85,11 +91,11 @@ async function fetchPagedEntities<T>(
   return entities;
 }
 
-export async function getRealPresence(organizationId: string): Promise<PresenceSummary> {
+export async function getRealPresence(organizationId: string, signal?: AbortSignal): Promise<PresenceSummary> {
   const users = await fetchPagedEntities<{
     presence?: { presenceDefinition?: { systemPresence?: string } };
     routingStatus?: { status?: string };
-  }>(organizationId, "/api/v2/users?pageSize=500&expand=presence,routingStatus");
+  }>(organizationId, "/api/v2/users?pageSize=500&expand=presence,routingStatus", 100, signal);
 
   const result: PresenceSummary = { available: 0, onCall: 0, onBreak: 0, acw: 0 };
   for (const user of users) {
@@ -136,24 +142,29 @@ function resolveEdgeStatus(edge: {
   return "Sin datos";
 }
 
-export async function getRealEdges(organizationId: string): Promise<EdgeSummary[]> {
+export async function getRealEdges(organizationId: string, signal?: AbortSignal): Promise<EdgeSummary[]> {
   const [edges, credentials] = await Promise.all([
     fetchPagedEntities<{
+      id?: string;
       name?: string;
       state?: string;
       onlineStatus?: string;
       statusCode?: string;
       site?: { name?: string };
-    }>(organizationId, "/api/v2/telephony/providers/edges?pageSize=100"),
+    }>(organizationId, "/api/v2/telephony/providers/edges?pageSize=100", 100, signal),
     getOrganizationCredentials(organizationId)
   ]);
 
   const activeEdges = edges
     .filter((edge) => edge.state !== "deleted")
     .map((edge) => ({
+      id: edge.id,
       name: edge.name ?? "Edge sin nombre",
       status: resolveEdgeStatus(edge),
-      region: edge.site?.name ?? credentials?.region ?? "No especificada"
+      region: edge.site?.name ?? credentials?.region ?? "No especificada",
+      onlineStatus: edge.onlineStatus ?? null,
+      statusCode: edge.statusCode ?? null,
+      architecture: "Edge" as const
     }));
 
   if (activeEdges.length > 0) {
@@ -162,17 +173,22 @@ export async function getRealEdges(organizationId: string): Promise<EdgeSummary[
 
   // BYOC Cloud / GCV orgs have no customer-managed Edge appliances; fall back to telephony sites.
   const sites = await fetchPagedEntities<{
+    id?: string;
     name?: string;
     state?: string;
     location?: { name?: string };
-  }>(organizationId, "/api/v2/telephony/providers/edges/sites?pageSize=100");
+  }>(organizationId, "/api/v2/telephony/providers/edges/sites?pageSize=100", 100, signal);
 
   return sites
     .filter((site) => site.state !== "deleted")
     .map((site) => ({
+      id: site.id,
       name: `Site: ${site.name ?? "Sin nombre"}`,
-      status: site.state === "active" ? "Operativo" : site.state ? "Degradado" : "Sin datos",
-      region: site.location?.name ?? credentials?.region ?? "No especificada"
+      status: (site.state === "active" ? "Operativo" : site.state ? "Degradado" : "Sin datos") as EdgeSummary["status"],
+      region: site.location?.name ?? credentials?.region ?? "No especificada",
+      onlineStatus: site.state ?? null,
+      statusCode: null,
+      architecture: "BYOC Cloud Site" as const
     }));
 }
 
@@ -188,7 +204,7 @@ interface ObservationResultEntry {
   data?: ObservationMetricEntry[];
 }
 
-export async function getRealAnalytics(organizationId: string): Promise<AnalyticsSummary> {
+export async function getRealAnalytics(organizationId: string, signal?: AbortSignal): Promise<AnalyticsSummary> {
   const end = new Date();
   const start = new Date(end.getTime() - 24 * 60 * 60 * 1000);
   const body = await genesysRequest<{
@@ -203,6 +219,7 @@ export async function getRealAnalytics(organizationId: string): Promise<Analytic
     }>;
   }>(organizationId, "/api/v2/analytics/conversations/aggregates/query", {
     method: "POST",
+    signal,
     body: {
       interval: `${start.toISOString()}/${end.toISOString()}`,
       granularity: "P1D",
@@ -275,7 +292,9 @@ export async function getRealAnalytics(organizationId: string): Promise<Analytic
   try {
     const queues = await fetchPagedEntities<{ id: string; name?: string }>(
       organizationId,
-      "/api/v2/routing/queues?pageSize=100"
+      "/api/v2/routing/queues?pageSize=100",
+      100,
+      signal
     );
     queueObservationsAvailable = true;
     const queueNames = new Map(queues.filter((q) => q.id).map((q) => [q.id, q.name ?? q.id]));
@@ -294,6 +313,7 @@ export async function getRealAnalytics(organizationId: string): Promise<Analytic
             "/api/v2/analytics/queues/observations/query",
             {
               method: "POST",
+              signal,
               body: {
                 filter: {
                   type: "and",
@@ -477,6 +497,7 @@ export async function getRealAnalytics(organizationId: string): Promise<Analytic
         conversations?: ConversationItem[];
       }>(organizationId, "/api/v2/analytics/conversations/details/query", {
         method: "POST",
+        signal,
         body: {
           interval: interval2h,
           order: "desc",
@@ -547,6 +568,7 @@ export async function getRealAnalytics(organizationId: string): Promise<Analytic
         conversations?: ConversationItem[];
       }>(organizationId, "/api/v2/analytics/conversations/details/query", {
         method: "POST",
+        signal,
         body: {
           interval: interval2h,
           order: "desc",

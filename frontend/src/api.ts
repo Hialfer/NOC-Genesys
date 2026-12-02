@@ -8,6 +8,7 @@ import type {
   Organization,
   RunbooksData,
   SrtpCipherTrunk,
+  TelephonyDiagnosticsResult,
   WallboardCard
 } from "./types";
 
@@ -155,5 +156,21 @@ export async function fetchOrganizationAudit(
   if (options?.pageSize) params.set("pageSize", String(options.pageSize));
 
   const result = await request<{ data: AuditQueryResult }>(`/api/audit?${params.toString()}`, signal);
+  return result.data;
+}
+
+export async function fetchTelephonyDiagnostics(
+  organizationId: string,
+  options?: { windowHours?: number; force?: boolean },
+  signal?: AbortSignal
+): Promise<TelephonyDiagnosticsResult> {
+  const params = new URLSearchParams({ organizationId });
+  if (options?.windowHours) params.set("windowHours", String(options.windowHours));
+  if (options?.force) params.set("force", "1");
+
+  const result = await request<{ data: TelephonyDiagnosticsResult }>(
+    `/api/telephony-diagnostics?${params.toString()}`,
+    signal
+  );
   return result.data;
 }

@@ -7,7 +7,8 @@ import {
   fetchDataActions,
   fetchFlowContainment,
   fetchOrganizationAudit,
-  fetchRunbooks
+  fetchRunbooks,
+  fetchTelephonyDiagnostics
 } from "../api";
 import type {
   AuditQueryResult,
@@ -17,7 +18,8 @@ import type {
   FlowContainmentSummary,
   MonitoringSnapshot,
   Organization,
-  RunbooksData
+  RunbooksData,
+  TelephonyDiagnosticsResult
 } from "../types";
 import { formatTimeSeconds } from "../utils/formatters";
 import StatusBadge from "./StatusBadge.vue";
@@ -37,6 +39,7 @@ const props = defineProps<{
   activeAlerts: MonitoringSnapshot["alerts"];
   loading: boolean;
   refreshTick: number;
+  openAlertsTick?: number;
 }>();
 
 const emit = defineEmits<{ acknowledge: [id: string] }>();
@@ -48,10 +51,10 @@ const tabs = [
   "Bots / IVR",
   "APIs e integraciones",
   "Certificados",
+  "Auditoría",
   "Diagnóstico",
   "Runbooks",
-  "Alertas",
-  "Auditoría"
+  "Alertas"
 ];
 
 const certificates = ref<CertificateAuthority[]>([]);
@@ -79,6 +82,11 @@ const auditData = ref<AuditQueryResult | null>(null);
 const auditLoading = ref(false);
 const auditError = ref("");
 const auditRange = ref<{ startDate: string; endDate: string } | null>(null);
+
+const telephonyDiag = ref<TelephonyDiagnosticsResult | null>(null);
+const telephonyDiagLoading = ref(false);
+const telephonyDiagError = ref("");
+const telephonyWindowHours = ref(2);
 
 const auditCriticalCount = computed(() => {
   if (auditData.value) return auditData.value.criticalSecurityCount;
@@ -154,6 +162,23 @@ async function loadTabData(organizationId: string, tab: string): Promise<void> {
     } finally {
       if (tabController === controller) runbooksLoading.value = false;
     }
+  } else if (tab === "Telefonía y red") {
+    telephonyDiagLoading.value = true;
+    telephonyDiagError.value = "";
+    try {
+      const result = await fetchTelephonyDiagnostics(
+        organizationId,
+        { windowHours: telephonyWindowHours.value },
+        signal
+      );
+      if (!signal.aborted) telephonyDiag.value = result;
+    } catch (error) {
+      if (isAbortError(error)) return;
+      telephonyDiagError.value =
+        error instanceof Error ? error.message : "No se pudieron cargar los diagnósticos avanzados de telefonía.";
+    } finally {
+      if (tabController === controller) telephonyDiagLoading.value = false;
+    }
   } else if (tab === "Auditoría") {
     auditLoading.value = true;
     auditError.value = "";
@@ -173,6 +198,18 @@ async function applyAuditFilter(range: { startDate: string; endDate: string }): 
   auditRange.value = range;
   if (!props.organization.id) return;
   await loadTabData(props.organization.id, "Auditoría");
+}
+
+async function changeTelephonyWindow(windowHours: number): Promise<void> {
+  telephonyWindowHours.value = windowHours;
+  if (!props.organization.id) return;
+  await loadTabData(props.organization.id, "Telefonía y red");
+}
+
+function inspectConversationFromTelephony(conversationId: string): void {
+  conversationIdInput.value = conversationId;
+  activeTab.value = "Diagnóstico";
+  void runDiagnosis();
 }
 
 async function runDiagnosis(): Promise<void> {
@@ -218,6 +255,9 @@ watch(
     auditData.value = null;
     auditError.value = "";
     auditRange.value = null;
+    telephonyDiag.value = null;
+    telephonyDiagError.value = "";
+    telephonyWindowHours.value = 2;
   }
 );
 
@@ -228,6 +268,13 @@ watch(
     void loadTabData(organizationId, tab);
   },
   { immediate: true }
+);
+
+watch(
+  () => props.openAlertsTick,
+  (tick) => {
+    if (tick) activeTab.value = "Alertas";
+  }
 );
 
 onUnmounted(() => {
@@ -261,7 +308,7 @@ onUnmounted(() => {
 
     <nav class="tabs" aria-label="Secciones de monitoreo">
       <button v-for="(tab, index) in tabs" :key="tab" :class="{ active: activeTab === tab }" @click="activeTab = tab">
-        <component :is="[Activity, Radio, Bot, Server, ShieldCheck, Search, BookOpen, AlertTriangle, ClipboardList][index]" :size="16" />
+        <component :is="[Activity, Radio, Bot, Server, ShieldCheck, ClipboardList, Search, BookOpen, AlertTriangle][index]" :size="16" />
         {{ tab }}
         <span v-if="tab === 'Alertas' && activeAlerts.length" class="tab-count">{{ activeAlerts.length }}</span>
         <span v-if="tab === 'Auditoría' && auditCriticalCount > 0" class="tab-count tab-count-crit">{{ auditCriticalCount }}</span>
@@ -283,6 +330,12 @@ onUnmounted(() => {
     <TelephonyTab
       v-else-if="activeTab === 'Telefonía y red'"
       :snapshot="snapshot"
+      :diagnostics="telephonyDiag"
+      :loading="telephonyDiagLoading"
+      :error="telephonyDiagError"
+      :window-hours="telephonyWindowHours"
+      @change-window="changeTelephonyWindow"
+      @inspect-conversation="inspectConversationFromTelephony"
     />
     <FlowContainmentTab
       v-else-if="activeTab === 'Bots / IVR'"

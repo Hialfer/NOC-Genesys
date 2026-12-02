@@ -286,7 +286,7 @@ function trafficScale(card: WallboardCard): number {
 
     <div class="wb-global-strip">
       <div class="wb-global-kpi">
-        <span>Organizaciones configuradas</span>
+        <span>Organizaciones monitoreadas</span>
         <strong>{{ globalTotals.totalOrgs }}</strong>
         <small>{{ globalTotals.operative }} op · {{ globalTotals.degraded }} deg · {{ globalTotals.critical }} crít</small>
       </div>

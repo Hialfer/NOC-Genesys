@@ -92,7 +92,15 @@ export interface MonitoringSnapshot {
       prioritizedSrtpCipherSuites?: string[];
       source: "Genesys Cloud";
     }>;
-    edges: Array<{ name: string; status: ServiceStatus; region: string }>;
+    edges: Array<{
+      id?: string;
+      name: string;
+      status: ServiceStatus;
+      region: string;
+      onlineStatus?: string | null;
+      statusCode?: string | null;
+      architecture?: "Edge" | "BYOC Cloud Site";
+    }>;
   };
   integrations: {
     services: Array<{

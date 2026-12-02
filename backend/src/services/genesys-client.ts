@@ -15,22 +15,41 @@ export interface GenesysRequestOptions {
   timeoutMs?: number;
   retryOn429?: boolean;
   allowStatuses?: number[];
+  signal?: AbortSignal;
 }
 
 const DEFAULT_TIMEOUT_MS = 12_000;
 const tokenCache = new Map<string, GenesysAuthToken>();
 const inFlightTokens = new Map<string, Promise<GenesysAuthToken>>();
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
+function sleep(ms: number, signal?: AbortSignal): Promise<void> {
+  if (!signal) {
+    return new Promise((resolve) => setTimeout(resolve, ms));
+  }
+  return new Promise((resolve, reject) => {
+    if (signal.aborted) {
+      reject(new AppError("La consulta fue cancelada.", 499, "REQUEST_ABORTED"));
+      return;
+    }
+    const timer = setTimeout(() => {
+      signal.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(new AppError("La consulta fue cancelada.", 499, "REQUEST_ABORTED"));
+    };
+    signal.addEventListener("abort", onAbort, { once: true });
+  });
 }
 
 function isTimeoutError(error: unknown): boolean {
   return error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError");
 }
 
-function combineSignals(timeoutMs: number): AbortSignal {
-  return AbortSignal.timeout(timeoutMs);
+function combineSignals(timeoutMs: number, externalSignal?: AbortSignal): AbortSignal {
+  const timeoutSignal = AbortSignal.timeout(timeoutMs);
+  return externalSignal ? AbortSignal.any([timeoutSignal, externalSignal]) : timeoutSignal;
 }
 
 async function fetchNewToken(organizationId: string, cacheKey: string): Promise<GenesysAuthToken> {
@@ -169,6 +188,9 @@ export async function genesysRequest<T>(
   }
 
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  if (options.signal?.aborted) {
+    throw new AppError("La consulta fue cancelada por el cliente.", 499, "REQUEST_ABORTED");
+  }
   const t0 = Date.now();
   let response: Response;
   try {
@@ -176,9 +198,12 @@ export async function genesysRequest<T>(
       method,
       headers,
       body,
-      signal: combineSignals(timeoutMs)
+      signal: combineSignals(timeoutMs, options.signal)
     });
   } catch (error) {
+    if (options.signal?.aborted) {
+      throw new AppError("La consulta fue cancelada por el cliente.", 499, "REQUEST_ABORTED");
+    }
     const timedOut = isTimeoutError(error);
     recordCall(organizationId, Date.now() - t0, timedOut ? 504 : 500, timedOut);
     if (timedOut) {
@@ -195,8 +220,8 @@ export async function genesysRequest<T>(
 
   if (response.status === 429 && options.retryOn429 !== false && attempt < 2) {
     const retryAfter = Number(response.headers.get("retry-after") ?? "1");
-    const delaySec = Number.isFinite(retryAfter) ? Math.min(Math.max(retryAfter, 1), 5) : 1;
-    await sleep(delaySec * 1000);
+    const delaySec = Number.isFinite(retryAfter) ? Math.min(Math.max(retryAfter, 1), 15) : 2;
+    await sleep(delaySec * 1000, options.signal);
     return genesysRequest<T>(organizationId, pathOrUrlTemplate, options, attempt + 1, false);
   }
 

@@ -24,6 +24,10 @@ export interface SrtpCipherTrunk {
   preferredCodecs: string[];
 }
 
+const TRUNK_BASE_CACHE_TTL_MS = 3 * 60 * 1000;
+const trunkBaseListCache = new Map<string, { expiresAt: number; bases: Record<string, unknown>[] }>();
+const inFlightTrunkBases = new Map<string, Promise<Record<string, unknown>[]>>();
+
 function extractPropValue(properties: Record<string, unknown> | undefined, candidates: string[]): unknown {
   if (!properties) return undefined;
   const prop = findPropertyCaseInsensitive(properties, candidates);
@@ -63,13 +67,14 @@ function extractMaxConcurrentCalls(properties: Record<string, unknown> | undefin
 
 async function getTrunkMetrics(
   organizationId: string,
-  trunkId: string
+  trunkId: string,
+  signal?: AbortSignal
 ): Promise<{ inboundCalls: number | null; outboundCalls: number | null; qosMismatchCount: number | null }> {
   try {
     const body = await genesysRequest<{
       calls?: { inboundCallCount?: number; outboundCallCount?: number };
       qos?: { mismatchCount?: number };
-    }>(organizationId, `/api/v2/telephony/providers/edges/trunks/${encodeURIComponent(trunkId)}/metrics`);
+    }>(organizationId, `/api/v2/telephony/providers/edges/trunks/${encodeURIComponent(trunkId)}/metrics`, { signal });
     return {
       inboundCalls: typeof body.calls?.inboundCallCount === "number" ? body.calls.inboundCallCount : null,
       outboundCalls: typeof body.calls?.outboundCallCount === "number" ? body.calls.outboundCallCount : null,
@@ -124,14 +129,71 @@ function extractCipherValue(property: unknown): { suites: string[]; inherited: b
   return { suites: [], inherited: false };
 }
 
+async function listTrunkBaseSettingsCached(
+  organizationId: string,
+  signal?: AbortSignal
+): Promise<Record<string, unknown>[]> {
+  const cached = trunkBaseListCache.get(organizationId);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.bases;
+  }
+
+  const existing = inFlightTrunkBases.get(organizationId);
+  if (existing) {
+    return existing;
+  }
+
+  const pending = (async () => {
+    const baseEntities: Record<string, unknown>[] = [];
+    let basePage = 1;
+    do {
+      const body = await genesysRequest<{
+        entities?: Record<string, unknown>[];
+        pageCount?: number;
+      }>(
+        organizationId,
+        `/api/v2/telephony/providers/edges/trunkbasesettings?pageSize=100&pageNumber=${basePage}`,
+        { signal }
+      );
+      baseEntities.push(...(body.entities ?? []));
+      if (!body.pageCount || body.pageCount <= basePage) break;
+      basePage++;
+    } while (basePage <= 20);
+
+    const activeBases = baseEntities.filter((base) => base.state !== "deleted");
+    if (!signal?.aborted) {
+      trunkBaseListCache.set(organizationId, {
+        expiresAt: Date.now() + TRUNK_BASE_CACHE_TTL_MS,
+        bases: activeBases
+      });
+    }
+    return activeBases;
+  })().finally(() => {
+    if (inFlightTrunkBases.get(organizationId) === pending) {
+      inFlightTrunkBases.delete(organizationId);
+    }
+  });
+
+  inFlightTrunkBases.set(organizationId, pending);
+  return pending;
+}
+
 async function getTrunkBase(
   organizationId: string,
-  trunkBaseId: string
+  trunkBaseId: string,
+  signal?: AbortSignal
 ): Promise<Record<string, unknown> | null> {
+  const cachedList = trunkBaseListCache.get(organizationId);
+  if (cachedList && cachedList.expiresAt > Date.now()) {
+    const found = cachedList.bases.find((base) => String(base.id ?? "") === trunkBaseId);
+    if (found) return found;
+  }
+
   try {
     return await genesysRequest<Record<string, unknown>>(
       organizationId,
-      `/api/v2/telephony/providers/edges/trunkbasesettings/${encodeURIComponent(trunkBaseId)}`
+      `/api/v2/telephony/providers/edges/trunkbasesettings/${encodeURIComponent(trunkBaseId)}`,
+      { signal }
     );
   } catch (error) {
     if (error instanceof AppError && error.statusCode === 404) return null;
@@ -159,9 +221,47 @@ async function mapWithConcurrency<T, R>(
   return results;
 }
 
+function mapTrunkBaseFallback(base: Record<string, unknown>): SrtpCipherTrunk {
+  const properties = base.properties as Record<string, unknown> | undefined;
+  let suites: string[] = [];
+  let inherited = false;
+  if (properties) {
+    const property = findPropertyCaseInsensitive(properties, [
+      "trunk_media_srtpCipherSuites",
+      "trunkMediaSrtpCipherSuites",
+      "srtpCipherSuites",
+      "prioritizedSrtpCipherSuites"
+    ]);
+    const extracted = extractCipherValue(property);
+    suites = extracted.suites;
+    inherited = extracted.inherited;
+  }
+  const baseId = String(base.id ?? "");
+  const baseName = typeof base.name === "string" ? base.name : "";
+  return {
+    trunkId: baseId,
+    trunkName: baseName,
+    trunkType: typeof base.trunkType === "string" ? base.trunkType : null,
+    trunkBaseId: baseId || null,
+    trunkBaseName: baseName || null,
+    prioritizedSrtpCipherSuites: suites,
+    inherited,
+    source: "Genesys Cloud",
+    inService: base.state === "active",
+    enabled: base.enabled !== false,
+    connected: null,
+    inboundCalls: null,
+    outboundCalls: null,
+    maxConcurrentCalls: extractMaxConcurrentCalls(properties),
+    qosMismatchCount: null,
+    ...extractTrunkMetadata(properties)
+  };
+}
+
 export async function listGenesysTrunksWithSrtp(
   organizationId: string,
-  trunkId?: string
+  trunkId?: string,
+  signal?: AbortSignal
 ): Promise<SrtpCipherTrunk[]> {
   const allEntities: Record<string, unknown>[] = [];
   let pageNumber = 1;
@@ -170,7 +270,9 @@ export async function listGenesysTrunksWithSrtp(
     const body = await genesysRequest<{
       entities?: Record<string, unknown>[];
       pageCount?: number;
-    }>(organizationId, `/api/v2/telephony/providers/edges/trunks?pageSize=100&pageNumber=${pageNumber}`);
+    }>(organizationId, `/api/v2/telephony/providers/edges/trunks?pageSize=100&pageNumber=${pageNumber}`, {
+      signal
+    });
     allEntities.push(...(body.entities ?? []));
     if (!body.pageCount || body.pageCount <= pageNumber) break;
     pageNumber++;
@@ -178,62 +280,11 @@ export async function listGenesysTrunksWithSrtp(
 
   const activeEntities = allEntities.filter((trunk) => trunk.state !== "deleted");
 
-  // BYOC Cloud / Cloud Media orgs often have 0 per-Edge trunk instances in /trunks
+  // BYOC Cloud / Cloud Media orgs often have 0 per-Edge external trunk instances in /trunks
   // while defining their active SIP/SRTP trunks in /trunkbasesettings.
   if (activeEntities.length === 0 && !trunkId) {
-    const baseEntities: Record<string, unknown>[] = [];
-    let basePage = 1;
-    do {
-      const body = await genesysRequest<{
-        entities?: Record<string, unknown>[];
-        pageCount?: number;
-      }>(
-        organizationId,
-        `/api/v2/telephony/providers/edges/trunkbasesettings?pageSize=100&pageNumber=${basePage}`
-      );
-      baseEntities.push(...(body.entities ?? []));
-      if (!body.pageCount || body.pageCount <= basePage) break;
-      basePage++;
-    } while (basePage <= 20);
-
-    return baseEntities
-      .filter((base) => base.state !== "deleted")
-      .map((base) => {
-        const properties = base.properties as Record<string, unknown> | undefined;
-        let suites: string[] = [];
-        let inherited = false;
-        if (properties) {
-          const property = findPropertyCaseInsensitive(properties, [
-            "trunk_media_srtpCipherSuites",
-            "trunkMediaSrtpCipherSuites",
-            "srtpCipherSuites",
-            "prioritizedSrtpCipherSuites"
-          ]);
-          const extracted = extractCipherValue(property);
-          suites = extracted.suites;
-          inherited = extracted.inherited;
-        }
-        const baseId = String(base.id ?? "");
-        const baseName = typeof base.name === "string" ? base.name : "";
-        return {
-          trunkId: baseId,
-          trunkName: baseName,
-          trunkType: typeof base.trunkType === "string" ? base.trunkType : null,
-          trunkBaseId: baseId || null,
-          trunkBaseName: baseName || null,
-          prioritizedSrtpCipherSuites: suites,
-          inherited,
-          source: "Genesys Cloud",
-          inService: base.state === "active",
-          enabled: base.enabled !== false,
-          connected: null,
-          inboundCalls: null,
-          outboundCalls: null,
-          maxConcurrentCalls: extractMaxConcurrentCalls(properties),
-          qosMismatchCount: null,
-          ...extractTrunkMetadata(properties)
-        };
-      });
+    const bases = await listTrunkBaseSettingsCached(organizationId, signal);
+    return bases.map(mapTrunkBaseFallback);
   }
 
   const selected = trunkId ? activeEntities.filter((trunk) => trunk.id === trunkId) : activeEntities;
@@ -246,11 +297,29 @@ export async function listGenesysTrunksWithSrtp(
     )
   ];
 
+  // Populate cache once when querying many trunk bases to avoid N+1 HTTP bursts every refresh
   const trunkBaseMap = new Map<string, Record<string, unknown> | null>();
-  await mapWithConcurrency(uniqueBaseIds, 5, async (baseId) => {
-    const base = await getTrunkBase(organizationId, baseId);
-    trunkBaseMap.set(baseId, base);
-  });
+  let externalBasesFromSettings: SrtpCipherTrunk[] = [];
+  if (uniqueBaseIds.length > 2 || !activeEntities.some((trunk) => trunk.trunkType === "EXTERNAL")) {
+    const bases = await listTrunkBaseSettingsCached(organizationId, signal);
+    for (const base of bases) {
+      const id = String(base.id ?? "");
+      if (id) trunkBaseMap.set(id, base);
+    }
+    if (!trunkId && !activeEntities.some((trunk) => trunk.trunkType === "EXTERNAL")) {
+      externalBasesFromSettings = bases
+        .filter((base) => base.trunkType === "EXTERNAL")
+        .map(mapTrunkBaseFallback);
+    }
+  }
+
+  const missingBaseIds = uniqueBaseIds.filter((baseId) => !trunkBaseMap.has(baseId));
+  if (missingBaseIds.length > 0) {
+    await mapWithConcurrency(missingBaseIds, 5, async (baseId) => {
+      const base = await getTrunkBase(organizationId, baseId, signal);
+      trunkBaseMap.set(baseId, base);
+    });
+  }
 
   const externalTrunkIds = selected
     .filter((trunk) => trunk.trunkType === "EXTERNAL" && typeof trunk.id === "string" && trunk.id.length > 0)
@@ -261,11 +330,11 @@ export async function listGenesysTrunksWithSrtp(
     { inboundCalls: number | null; outboundCalls: number | null; qosMismatchCount: number | null }
   >();
   await mapWithConcurrency(externalTrunkIds, 5, async (id) => {
-    const metrics = await getTrunkMetrics(organizationId, id);
+    const metrics = await getTrunkMetrics(organizationId, id, signal);
     trunkMetricsMap.set(id, metrics);
   });
 
-  return selected.map((trunk) => {
+  const mappedTrunks: SrtpCipherTrunk[] = selected.map((trunk): SrtpCipherTrunk => {
     const trunkBase = trunk.trunkBase as Record<string, unknown> | undefined;
     const trunkBaseId = typeof trunkBase?.id === "string" ? trunkBase.id : null;
     const baseRecord = trunkBaseId ? (trunkBaseMap.get(trunkBaseId) ?? null) : null;
@@ -314,4 +383,6 @@ export async function listGenesysTrunksWithSrtp(
       ...extractTrunkMetadata(properties)
     };
   });
+
+  return [...mappedTrunks, ...externalBasesFromSettings];
 }

@@ -8,12 +8,48 @@ import { getRealAnalytics, getRealEdges, getRealPresence } from "./genesys-monit
 import { listGenesysTrunksWithSrtp } from "./genesys-trunk-service.js";
 import { getOrganizationById } from "./organization-service.js";
 
+const SNAPSHOT_TTL_MS = 8_000;
+const snapshotCache = new Map<string, { expiresAt: number; snapshot: MonitoringSnapshot }>();
+const inFlightSnapshots = new Map<string, Promise<MonitoringSnapshot>>();
+
 function extractAppError(result: PromiseSettledResult<unknown>): AppError | null {
   if (result.status !== "rejected") return null;
   return result.reason instanceof AppError ? result.reason : null;
 }
 
-export async function getMonitoringSnapshot(organizationId: string): Promise<MonitoringSnapshot> {
+export async function getMonitoringSnapshot(
+  organizationId: string,
+  options?: { force?: boolean }
+): Promise<MonitoringSnapshot> {
+  if (!options?.force) {
+    const cached = snapshotCache.get(organizationId);
+    if (cached && cached.expiresAt > Date.now()) {
+      return cached.snapshot;
+    }
+  }
+
+  const existing = inFlightSnapshots.get(organizationId);
+  if (existing) {
+    return existing;
+  }
+
+  const task = computeMonitoringSnapshot(organizationId).then((snapshot) => {
+    snapshotCache.set(organizationId, {
+      expiresAt: Date.now() + SNAPSHOT_TTL_MS,
+      snapshot
+    });
+    return snapshot;
+  }).finally(() => {
+    if (inFlightSnapshots.get(organizationId) === task) {
+      inFlightSnapshots.delete(organizationId);
+    }
+  });
+
+  inFlightSnapshots.set(organizationId, task);
+  return task;
+}
+
+async function computeMonitoringSnapshot(organizationId: string): Promise<MonitoringSnapshot> {
   const organization = await getOrganizationById(organizationId);
   if (!organization) {
     throw new AppError(`No existe la organización '${organizationId}'.`, 404, "ORGANIZATION_NOT_FOUND");
@@ -162,7 +198,7 @@ export async function getMonitoringSnapshot(organizationId: string): Promise<Mon
         : null;
     const saturationPercent =
       concurrentChannels !== null && trunk.maxConcurrentCalls && trunk.maxConcurrentCalls > 0
-        ? Math.min(100, Math.round((concurrentChannels / trunk.maxConcurrentCalls) * 100))
+        ? Math.round((concurrentChannels / trunk.maxConcurrentCalls) * 100)
         : null;
     return { concurrentChannels, saturationPercent };
   };
@@ -235,15 +271,29 @@ export async function getMonitoringSnapshot(organizationId: string): Promise<Mon
     !presenceAvailable ||
     !analyticsAvailable ||
     !analytics.queueObservationsAvailable ||
-    !analytics.realTimeCallsAvailable ||
     !analytics.voiceQualityQuerySucceeded ||
     !trunksAvailable ||
     !edgesAvailable;
+  const hasVoiceSampleConfidence = analytics.realTimeSampleSize >= 5;
+  const hasCriticalVoiceMedia =
+    analyticsAvailable &&
+    analytics.voiceQualityAvailable &&
+    hasVoiceSampleConfidence &&
+    ((analytics.mosAverage !== null && analytics.mosAverage < 3.6) ||
+      (analytics.packetLossPercent !== null && analytics.packetLossPercent > 3) ||
+      (analytics.latencyMs !== null && analytics.latencyMs > 300));
+  const hasDegradedVoiceMedia =
+    analyticsAvailable &&
+    analytics.voiceQualityAvailable &&
+    ((analytics.mosAverage !== null && analytics.mosAverage < 4.0) ||
+      (analytics.packetLossPercent !== null && analytics.packetLossPercent > 1) ||
+      (analytics.latencyMs !== null && analytics.latencyMs > 150) ||
+      trunkStatuses.some(({ trunk }) => (trunk.qosMismatchCount ?? 0) > 0));
   const overallStatus: ServiceStatus = authError
     ? "Sin datos"
     : hasCriticalExternalTrunk || hasCriticalEdge
       ? "Crítico"
-      : hasDegradedExternalTrunk || hasInactiveEdge || callFlowSaturated || monitoringDataDegraded
+      : hasDegradedExternalTrunk || hasInactiveEdge || callFlowSaturated || monitoringDataDegraded || hasCriticalVoiceMedia || hasDegradedVoiceMedia
         ? "Degradado"
         : presenceAvailable || analyticsAvailable || trunksAvailable || edgesAvailable
           ? "Operativo"
@@ -507,6 +557,47 @@ export async function getMonitoringSnapshot(organizationId: string): Promise<Mon
         : "Uno o más Edge están en estado degradado."
     });
   }
+  const qosTrunks = trunkStatuses.filter(({ trunk }) => (trunk.qosMismatchCount ?? 0) > 0);
+  if (qosTrunks.length > 0) {
+    alerts.push({
+      id: `${organizationId}-trunk-qos-mismatch`,
+      severity: "Advertencia",
+      time: nowIso,
+      component: "Telefonía · QoS",
+      message: `Discrepancia QoS detectada en troncales: ${qosTrunks.map(({ trunk }) => `${trunk.trunkName} (${trunk.qosMismatchCount})`).join(", ")}.`
+    });
+  }
+  if (analyticsAvailable && analytics.voiceQualityAvailable) {
+    const mos = analytics.mosAverage;
+    const lat = analytics.latencyMs;
+    const loss = analytics.packetLossPercent;
+    const criticalReasons: string[] = [];
+    const warningReasons: string[] = [];
+    if (mos !== null && mos < 3.6) criticalReasons.push(`MOS ${mos}`);
+    else if (mos !== null && mos < 4.0) warningReasons.push(`MOS ${mos}`);
+    if (loss !== null && loss > 3) criticalReasons.push(`Pérdida RTP ${loss}%`);
+    else if (loss !== null && loss > 1) warningReasons.push(`Pérdida RTP ${loss}%`);
+    if (lat !== null && lat > 300) criticalReasons.push(`Latencia ${lat} ms`);
+    else if (lat !== null && lat > 150) warningReasons.push(`Latencia ${lat} ms`);
+
+    if (criticalReasons.length > 0) {
+      alerts.push({
+        id: `${organizationId}-voice-quality-critical`,
+        severity: hasVoiceSampleConfidence ? "Crítica" : "Advertencia",
+        time: nowIso,
+        component: "Telefonía · Calidad RTP",
+        message: `Degradación severa de medios (${criticalReasons.join(" · ")}) en muestra de ${analytics.realTimeSampleSize} llamadas. Revisar aislamiento Agente vs Carrier en Telefonía y red.`
+      });
+    } else if (warningReasons.length > 0) {
+      alerts.push({
+        id: `${organizationId}-voice-quality-warning`,
+        severity: "Advertencia",
+        time: nowIso,
+        component: "Telefonía · Calidad RTP",
+        message: `Calidad RTP moderadamente degradada (${warningReasons.join(" · ")}) en muestra de ${analytics.realTimeSampleSize} llamadas.`
+      });
+    }
+  }
   if (analyticsAvailable && analytics.abandoned > 0) {
     alerts.push({
       id: `${organizationId}-abandoned`,
@@ -616,9 +707,13 @@ export async function getMonitoringSnapshot(organizationId: string): Promise<Mon
         preferredCodecs: trunk.preferredCodecs
       })),
       edges: edges.map((edge) => ({
+        id: edge.id,
         name: edge.name,
         status: edge.status,
-        region: edge.region
+        region: edge.region,
+        onlineStatus: edge.onlineStatus,
+        statusCode: edge.statusCode,
+        architecture: edge.architecture
       }))
     },
     integrations: {

@@ -133,7 +133,7 @@
     </thead>
     <tbody>
       <tr><td><strong>Panel izquierdo (Organizaciones)</strong></td><td>Lista todas las organizaciones cargadas. Permite buscar por nombre, filtrar por región de Genesys Cloud y ver el indicador de alertas activas por organización.</td></tr>
-      <tr><td><strong>Vista Global (Wallboard)</strong></td><td>Muestra tarjetas comparativas de todas las organizaciones simultáneamente para detectar rápido cuál tiene incidentes.</td></tr>
+      <tr><td><strong>Vista Global (Centro de operaciones)</strong></td><td>Es la vista principal por defecto al iniciar el aplicativo. Muestra tarjetas comparativas de todas las organizaciones simultáneamente para detectar rápido cuál tiene incidentes.</td></tr>
       <tr><td><strong>Selector de refresco (5s – 60s)</strong></td><td>Define cada cuántos segundos se actualiza automáticamente la organización seleccionada o el Wallboard.</td></tr>
       <tr><td><strong>Pausar / Reanudar</strong></td><td>Detiene o reactiva las consultas automáticas periódicas sin perder los datos mostrados en pantalla.</td></tr>
       <tr><td><strong>Actualizar</strong></td><td>Fuerza una consulta inmediata a Genesys Cloud.</td></tr>
@@ -157,8 +157,8 @@
     <strong>¿Qué significa "Sin permisos" (HTTP 403) frente a "Sin datos"?</strong> <strong>Sin permisos</strong> indica que el cliente OAuth está autenticado correctamente, pero no tiene asignado el rol/permiso en Genesys Cloud para consultar ese recurso específico (colas, telefonía, analítica, Data Actions o certificados). <strong>Sin datos</strong> indica que no existen registros/muestras disponibles en la ventana consultada (por ejemplo, sin llamadas con métricas MOS) o que falló la consulta.
   </p>
 
-  <h2>4. Vista Global (Wallboard)</h2>
-  <p>Reúne todas las organizaciones en un tablero consolidado tipo NOC, con barra de totales globales y tarjetas detalladas ordenadas por prioridad: primero <strong>Crítico</strong>, luego <strong>Sin datos</strong>, <strong>Degradado</strong> y <strong>Operativo</strong>.</p>
+  <h2>4. Vista Global (Centro de operaciones / Wallboard)</h2>
+  <p>Es la <strong>vista principal por defecto</strong> al abrir el aplicativo. Reúne todas las organizaciones en un tablero consolidado tipo NOC, con barra de totales globales y tarjetas detalladas ordenadas por prioridad: primero <strong>Crítico</strong>, luego <strong>Sin datos</strong>, <strong>Degradado</strong> y <strong>Operativo</strong>. Al hacer clic en cualquier organización (desde el panel izquierdo o desde su tarjeta), se abre su tablero individual.</p>
   <table>
     <thead>
       <tr><th>KPI / Elemento</th><th>Descripción</th></tr>
@@ -198,19 +198,21 @@
   </table>
 
   <h2>6. Pestaña: Telefonía y red</h2>
-  <p>Supervisa conectividad SIP, capacidad de canales, cifrado SRTP y estado de Edges o Sites.</p>
+  <p>Supervisa conectividad SIP, calidad RTP/WebRTC separada por tramo, señalización, capacidad de canales, cifrado SRTP y diagnóstico de aislamiento sin acceso a firewall perimetral.</p>
   <table>
     <thead>
       <tr><th>KPI / Sección</th><th>Qué mide y umbrales</th></tr>
     </thead>
     <tbody>
+      <tr><td><strong>Diagnóstico de aislamiento (Sin firewall)</strong></td><td>Correlaciona automáticamente calidad WebRTC/RTP, PDD, desconexiones y troncales (ventana seleccionable de <code>1 h</code>, <code>2 h</code> o <code>6 h</code>) para distinguir si el incidente proviene de:<br>• <strong>Tramo Agente / ISP:</strong> MOS o pérdida degradados solo en agentes mientras el carrier está sano.<br>• <strong>Carrier / Troncal:</strong> degradación externa, PDD &gt; 5 s, <code>qosMismatch</code> o saturación ≥ 90%.<br>• <strong>Transporte / NAT / Firewall UDP:</strong> ráfagas de <code>transportFailure</code> o llamadas conectadas sin paquetes RTP (<code>0 pkts</code>).<br>• <strong>Edge / Infraestructura:</strong> Edges <code>OFFLINE/ERROR</code> o troncales fuera de servicio.</td></tr>
+      <tr><td><strong>Tramo Agente vs. Tramo Externo (RTP/WebRTC)</strong></td><td>Mide por separado <strong>MOS</strong> (<code>≥ 4.0</code> verde · <code>3.6–3.99</code> advertencia · <code>&lt; 3.6</code> crítico), <strong>Latencia</strong> (<code>≤ 150 ms</code> verde · <code>151–300 ms</code> advertencia · <code>&gt; 300 ms</code> crítico), <strong>Pérdida RTP</strong> (<code>≤ 1%</code> verde · <code>1–3%</code> advertencia · <code>&gt; 3%</code> crítico), paquetes inválidos/underrun y sesiones sin RTP.</td></tr>
+      <tr><td><strong>Señalización, Setup SIP/PDD y Cortes</strong></td><td>Calcula <strong>Setup SIP / Edge (PDD)</strong> promedio/P95 (<code>≤ 2 s</code> normal · <code>2–4 s</code> advertencia · <code>&gt; 4 s</code> crítico), <code>transportFailure</code>, cortes tempranos (<code>≤ 10 s</code>), llamadas sin RTP y códigos de fallo <code>SIP</code> / <code>Q.850</code>.</td></tr>
       <tr><td><strong>Entrantes / Salientes activas</strong></td><td>Llamadas activas ahora y acumulado de las últimas 24 horas como detalle inferior.</td></tr>
       <tr><td><strong>En espera / EWT</strong></td><td>Llamadas en espera y tiempo máximo de espera actual.</td></tr>
-      <tr><td><strong>Troncales externas</strong></td><td>Relación <code>Operativas / Total</code> de troncales externas y llamadas interactuando.</td></tr>
-      <tr><td><strong>Panel de alertas de saturación de troncales</strong></td><td>Se activa automáticamente cuando alguna troncal externa supera el <strong>90% de capacidad</strong>:<br><span class="badge crit">100% — CRÍTICA</span> Saturación total. Ningún canal disponible; las llamadas serán rechazadas.<br><span class="badge crit">≥ 95% — CRÍTICA</span> Capacidad casi agotada. Escalar inmediatamente.<br><span class="badge warn">≥ 90% — ADVERTENCIA</span> Saturación elevada. Monitorear de cerca.<br>Las alertas de flujo (colas sin agentes, ≥ 10 en espera o EWT ≥ 120 s) se muestran en un banner independiente.</td></tr>
-      <tr><td><strong>Troncales SIP externas</strong></td><td>Muestra llamadas entrantes, salientes, total activas, <strong>barra visual de canales</strong> (<code>activas / máximo</code>) y estado. Colores de la barra: verde &lt; 80%, ámbar 80–89%, rojo 90–94%, rojo oscuro ≥ 95%, granate 100%.<br><em>Nota:</em> En organizaciones <strong>BYOC Cloud</strong> sin Edges físicos o sin límite configurado, se muestra la cantidad activa con etiqueta &quot;Sin límite&quot;.</td></tr>
-      <tr><td><strong>Troncales SRTP &amp; Cipher Suites</strong></td><td>Lista todas las troncales (<code>EXTERNAL</code>, <code>EDGE</code>, <code>PHONE</code>), su tipo de transporte, servidores SIP, códecs preferidos, FQDN y suites de cifrado SRTP (indicando si son heredadas o propias).</td></tr>
-      <tr><td><strong>Edges / Sites</strong></td><td>Estado de los Edge Appliances físicos (<code>ONLINE</code> / <code>OFFLINE</code> / <code>WARNING</code>) o de los Sites telefónicos en arquitectura Cloud.</td></tr>
+      <tr><td><strong>Troncales externas y alertas QoS</strong></td><td>Relación <code>Operativas / Total</code>, llamadas entrantes/salientes, <strong>barra visual de canales</strong> (<code>activas / máximo</code>), transporte/SBC, códecs, discrepancias <code>QoS mismatch</code> y panel automático de saturación (<code>90%</code> / <code>95%</code> / <code>100%</code>).</td></tr>
+      <tr><td><strong>Edges / Sites y Salud RTP</strong></td><td>Estado de los Edge Appliances físicos (<code>ONLINE</code> / <code>OFFLINE</code> / <code>WARNING</code>) o de Sites Cloud, junto con su MOS, pérdida RTP y <code>transportFailure</code> en la ventana consultada.</td></tr>
+      <tr><td><strong>Agentes afectados y Llamadas anómalas</strong></td><td>Lista de agentes y llamadas recientes con degradación RTP o fallo de transporte, con botón directo <strong>Inspeccionar / SIP/PCAP</strong> que abre la traza en la pestaña <strong>Diagnóstico</strong>.</td></tr>
+      <tr><td><strong>Troncales SRTP &amp; Cipher Suites</strong></td><td>Lista todas las troncales (<code>EXTERNAL</code>, <code>EDGE</code>, <code>PHONE</code>) y sus suites de cifrado SRTP (indicando si son heredadas o propias).</td></tr>
     </tbody>
   </table>
 

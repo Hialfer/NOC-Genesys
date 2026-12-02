@@ -10,7 +10,7 @@ export function useNocDashboard() {
   const organizations = ref<Organization[]>([]);
   const selectedOrganizationId = ref("");
   const snapshot = ref<MonitoringSnapshot | null>(null);
-  const globalView = ref(false);
+  const globalView = ref(true);
   const wallboardCards = ref<WallboardCard[]>([]);
   const search = ref("");
   const selectedRegion = ref("");
@@ -50,7 +50,10 @@ export function useNocDashboard() {
     errorMessage.value = "";
     try {
       organizations.value = await fetchOrganizations();
-      if (!organizations.value.some((organization) => organization.id === selectedOrganizationId.value)) {
+      if (selectedOrganizationId.value && !organizations.value.some((organization) => organization.id === selectedOrganizationId.value)) {
+        selectedOrganizationId.value = "";
+      }
+      if (!globalView.value && !selectedOrganizationId.value) {
         selectedOrganizationId.value = organizations.value[0]?.id ?? "";
       }
     } catch (error) {
@@ -156,10 +159,14 @@ export function useNocDashboard() {
     void loadSnapshot();
     configureRefresh();
   });
-  watch([refreshSeconds, isPaused, globalView], configureRefresh);
-  watch(globalView, (active) => {
-    if (active) void loadWallboard();
-  });
+  watch([refreshSeconds, isPaused, globalView], configureRefresh, { immediate: true });
+  watch(
+    globalView,
+    (active) => {
+      if (active) void loadWallboard();
+    },
+    { immediate: true }
+  );
 
   onMounted(() => void loadOrganizations());
   onUnmounted(() => {

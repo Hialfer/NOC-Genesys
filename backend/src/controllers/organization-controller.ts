@@ -5,6 +5,7 @@ import { listDataActions } from "../services/genesys-data-actions-service.js";
 import { getFlowContainment } from "../services/genesys-flow-containment-service.js";
 import { listGenesysTrunksWithSrtp } from "../services/genesys-trunk-service.js";
 import { queryAuditLogs } from "../services/genesys-audit-service.js";
+import { getTelephonyDiagnostics } from "../services/genesys-telephony-diagnostics-service.js";
 import { getMonitoringSnapshot } from "../services/monitoring-service.js";
 import { diagnoseConversation, getRunbooks } from "../services/noc-support-service.js";
 import { listOrganizations } from "../services/organization-service.js";
@@ -149,6 +150,44 @@ export async function getOrganizationAudit(
       : undefined;
     res.json({ data: await queryAuditLogs(organizationId, { startDate, endDate }) });
   } catch (error) {
+    next(error);
+  }
+}
+
+export async function getTelephonyDiagnosticsController(
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  const controller = new AbortController();
+  res.on("close", () => {
+    if (!res.writableEnded) {
+      controller.abort();
+    }
+  });
+
+  try {
+    const organizationId = req.query.organizationId;
+    if (typeof organizationId !== "string" || !organizationId.trim()) {
+      throw new AppError("Se requiere organizationId.", 400, "ORGANIZATION_ID_REQUIRED");
+    }
+    const rawHours = typeof req.query.windowHours === "string" ? Number(req.query.windowHours) : undefined;
+    const windowHours =
+      typeof rawHours === "number" && Number.isFinite(rawHours) ? rawHours : undefined;
+    const force = req.query.force === "1";
+
+    const data = await getTelephonyDiagnostics(organizationId, {
+      windowHours,
+      force,
+      signal: controller.signal
+    });
+    if (!res.writableEnded) {
+      res.json({ data });
+    }
+  } catch (error) {
+    if (error instanceof AppError && error.code === "REQUEST_ABORTED") {
+      return;
+    }
     next(error);
   }
 }

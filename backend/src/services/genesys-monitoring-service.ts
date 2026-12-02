@@ -37,11 +37,21 @@ interface AnalyticsSummary {
   outboundRealTime: number | null;
   realTimeCallsError: string | null;
   serviceLevel: number | null;
-  averageAnswerSeconds: number;
-  averageHandleSeconds: number;
+  averageAnswerSeconds: number | null;
+  averageHandleSeconds: number | null;
   waiting: number;
   interacting: number;
   longestWaitingSeconds: number;
+  queueObservationsAvailable: boolean;
+  queueObservationsError: string | null;
+  realTimeCallsAvailable: boolean;
+  voiceQualityAvailable: boolean;
+  voiceQualityQuerySucceeded: boolean;
+  realTimeSampleSize: number;
+  realTimeSampleTotal: number | null;
+  realTimeSampleTruncated: boolean;
+  serviceLevelNumerator: number;
+  serviceLevelDenominator: number;
   criticalQueues: CriticalQueueSummary[];
   mosAverage: number | null;
   latencyMs: number | null;
@@ -51,7 +61,7 @@ interface AnalyticsSummary {
 async function fetchPagedEntities<T>(
   organizationId: string,
   pathWithQuery: string,
-  maxPages = 5
+  maxPages = 100
 ): Promise<T[]> {
   const entities: T[] = [];
   const separator = pathWithQuery.includes("?") ? "&" : "?";
@@ -63,6 +73,13 @@ async function fetchPagedEntities<T>(
     );
     entities.push(...(body.entities ?? []));
     if (!body.pageCount || pageNumber >= body.pageCount) break;
+    if (pageNumber === maxPages) {
+      throw new AppError(
+        `La consulta de Genesys excedió el límite de ${maxPages} páginas; los resultados estarían incompletos.`,
+        502,
+        "GENESYS_RESULTS_TRUNCATED"
+      );
+    }
   }
 
   return entities;
@@ -72,27 +89,26 @@ export async function getRealPresence(organizationId: string): Promise<PresenceS
   const users = await fetchPagedEntities<{
     presence?: { presenceDefinition?: { systemPresence?: string } };
     routingStatus?: { status?: string };
-  }>(organizationId, "/api/v2/users?pageSize=500&expand=presence,routingStatus", 6);
+  }>(organizationId, "/api/v2/users?pageSize=500&expand=presence,routingStatus");
 
   const result: PresenceSummary = { available: 0, onCall: 0, onBreak: 0, acw: 0 };
   for (const user of users) {
     const presence = user.presence?.presenceDefinition?.systemPresence?.toLocaleLowerCase();
     const routingStatus = user.routingStatus?.status?.toLocaleLowerCase();
-    if (presence?.includes("meal") || presence?.includes("break") || presence?.includes("away")) {
+    if (!routingStatus) continue;
+    if (presence?.includes("meal") || presence?.includes("break")) {
       result.onBreak++;
     } else if (
       routingStatus === "interacting" ||
-      routingStatus === "communicating" ||
-      presence?.includes("communicating")
+      routingStatus === "communicating"
     ) {
       result.onCall++;
     } else if (
-      routingStatus === "not responding" ||
       routingStatus === "after_call_work" ||
       routingStatus === "acw"
     ) {
       result.acw++;
-    } else if (routingStatus === "idle" || (presence === "available" && routingStatus !== "off_queue")) {
+    } else if (routingStatus === "idle") {
       result.available++;
     }
   }
@@ -128,7 +144,7 @@ export async function getRealEdges(organizationId: string): Promise<EdgeSummary[
       onlineStatus?: string;
       statusCode?: string;
       site?: { name?: string };
-    }>(organizationId, "/api/v2/telephony/providers/edges?pageSize=100", 5),
+    }>(organizationId, "/api/v2/telephony/providers/edges?pageSize=100"),
     getOrganizationCredentials(organizationId)
   ]);
 
@@ -149,7 +165,7 @@ export async function getRealEdges(organizationId: string): Promise<EdgeSummary[
     name?: string;
     state?: string;
     location?: { name?: string };
-  }>(organizationId, "/api/v2/telephony/providers/edges/sites?pageSize=100", 5);
+  }>(organizationId, "/api/v2/telephony/providers/edges/sites?pageSize=100");
 
   return sites
     .filter((site) => site.state !== "deleted")
@@ -216,19 +232,20 @@ export async function getRealAnalytics(organizationId: string): Promise<Analytic
     for (const data of result.data ?? []) {
       for (const metric of data.metrics ?? []) {
         const stats = metric.stats ?? {};
-        if (metric.metric === "nOffered") offered += stats.count ?? 0;
-        if (metric.metric === "nConnected") {
+        if (isVoice && metric.metric === "nOffered") offered += stats.count ?? 0;
+        if (isVoice && metric.metric === "nConnected") {
+          const count = stats.count ?? 0;
+          if (direction === "inbound") inbound += count;
+          if (direction === "outbound") outbound += count;
+        }
+        if (isVoice && metric.metric === "tAnswered") {
           const count = stats.count ?? 0;
           answered += count;
-          if (isVoice && direction === "inbound") inbound += count;
-          if (isVoice && direction === "outbound") outbound += count;
-        }
-        if (metric.metric === "tAnswered") {
           answerSum += stats.sum ?? 0;
-          answerCount += stats.count ?? 0;
+          answerCount += count;
         }
-        if (metric.metric === "tAbandon") abandoned += stats.count ?? 0;
-        if (metric.metric === "tHandle") {
+        if (isVoice && metric.metric === "tAbandon") abandoned += stats.count ?? 0;
+        if (isVoice && metric.metric === "tHandle") {
           handleSum += stats.sum ?? 0;
           handleCount += stats.count ?? 0;
         }
@@ -252,13 +269,15 @@ export async function getRealAnalytics(organizationId: string): Promise<Analytic
   let interacting = 0;
   let longestWaitingSeconds = 0;
   let criticalQueues: CriticalQueueSummary[] = [];
+  let queueObservationsAvailable = false;
+  let queueObservationsError: string | null = null;
 
   try {
     const queues = await fetchPagedEntities<{ id: string; name?: string }>(
       organizationId,
-      "/api/v2/routing/queues?pageSize=100",
-      5
+      "/api/v2/routing/queues?pageSize=100"
     );
+    queueObservationsAvailable = true;
     const queueNames = new Map(queues.filter((q) => q.id).map((q) => [q.id, q.name ?? q.id]));
     const queueIds = [...queueNames.keys()];
 
@@ -390,12 +409,21 @@ export async function getRealAnalytics(organizationId: string): Promise<Analytic
     if (error instanceof AppError && (error.statusCode === 401 || error.statusCode === 429)) {
       throw error;
     }
-    // Queue observations son opcionales si solo faltan permisos (403) en colas.
+    queueObservationsError =
+      error instanceof AppError
+        ? error.message
+        : "No se pudieron consultar las observaciones de colas de Genesys Cloud.";
   }
 
   let inboundRealTime: number | null = null;
   let outboundRealTime: number | null = null;
   let realTimeCallsError: string | null = null;
+  let realTimeCallsAvailable = false;
+  let voiceQualityAvailable = false;
+  let voiceQualityQuerySucceeded = false;
+  let realTimeSampleSize = 0;
+  let realTimeSampleTotal: number | null = 0;
+  let realTimeSampleTruncated = false;
   let mosAverage: number | null = null;
   let latencyMs: number | null = null;
   let packetLossPercent: number | null = null;
@@ -403,8 +431,10 @@ export async function getRealAnalytics(organizationId: string): Promise<Analytic
   try {
     const now = new Date();
     const startWindow = new Date(now.getTime() - 2 * 60 * 60 * 1000);
+    const interval2h = `${startWindow.toISOString()}/${now.toISOString()}`;
     const pageSize = 100;
-    const maxDetailPages = 3;
+    const maxActivePages = 10;
+    const maxQualityPages = 2;
 
     type ConversationItem = {
       conversationEnd?: string | null;
@@ -424,49 +454,130 @@ export async function getRealAnalytics(organizationId: string): Promise<Analytic
       }>;
     };
 
-    const allConversations: ConversationItem[] = [];
-    for (let pageNumber = 1; pageNumber <= maxDetailPages; pageNumber++) {
+    const voiceSegmentFilter = [
+      {
+        type: "and",
+        predicates: [
+          {
+            type: "dimension",
+            dimension: "mediaType",
+            operator: "matches",
+            value: "voice"
+          }
+        ]
+      }
+    ];
+
+    // 1) Active voice conversations (conversationEnd notExists) for exact real-time inbound/outbound counts
+    const activeConversations: ConversationItem[] = [];
+    let activeTotalHits: number | undefined;
+    for (let pageNumber = 1; pageNumber <= maxActivePages; pageNumber++) {
       const page = await genesysRequest<{
         totalHits?: number;
         conversations?: ConversationItem[];
       }>(organizationId, "/api/v2/analytics/conversations/details/query", {
         method: "POST",
         body: {
-          interval: `${startWindow.toISOString()}/${now.toISOString()}`,
+          interval: interval2h,
           order: "desc",
           orderBy: "conversationStart",
           paging: { pageSize, pageNumber },
-          segmentFilters: [
+          conversationFilters: [
             {
               type: "and",
               predicates: [
                 {
                   type: "dimension",
-                  dimension: "mediaType",
-                  operator: "matches",
-                  value: "voice"
+                  dimension: "conversationEnd",
+                  operator: "notExists"
                 }
               ]
             }
-          ]
+          ],
+          segmentFilters: voiceSegmentFilter
         }
       });
 
       const batch = page.conversations ?? [];
-      allConversations.push(...batch);
-      if (batch.length < pageSize || (page.totalHits !== undefined && allConversations.length >= page.totalHits)) {
+      activeTotalHits = page.totalHits ?? activeTotalHits;
+      activeConversations.push(...batch);
+      if (batch.length < pageSize || (page.totalHits !== undefined && activeConversations.length >= page.totalHits)) {
         break;
       }
     }
 
+    const activeTruncated =
+      activeTotalHits !== undefined
+        ? activeTotalHits > activeConversations.length
+        : activeConversations.length === pageSize * maxActivePages;
+    realTimeCallsAvailable = !activeTruncated;
+    if (activeTruncated) {
+      realTimeCallsError =
+        activeTotalHits === undefined
+          ? `La consulta superó ${activeConversations.length} llamadas activas; no se puede presentar el conteo completo.`
+          : `La consulta devolvió ${activeConversations.length} de ${activeTotalHits} llamadas activas.`;
+    }
+
     let activeInbound = 0;
     let activeOutbound = 0;
+    for (const conversation of activeConversations) {
+      if (conversation.conversationEnd != null) continue;
+      const hasActiveVoiceSegment = (conversation.participants ?? []).some((participant) =>
+        (participant.sessions ?? []).some(
+          (session) =>
+            session.mediaType === "voice" &&
+            (session.segments ?? []).some((segment) => segment.segmentEnd == null)
+        )
+      );
+      if (!hasActiveVoiceSegment) continue;
+      if (conversation.originatingDirection === "inbound") activeInbound++;
+      if (conversation.originatingDirection === "outbound") activeOutbound++;
+    }
+    if (realTimeCallsAvailable) {
+      inboundRealTime = activeInbound;
+      outboundRealTime = activeOutbound;
+    }
+
+    // 2) Recent voice conversations (up to 200) for MOS / latency / packet loss quality metrics
+    const qualityConversations: ConversationItem[] = [];
+    let totalHits: number | undefined;
+    for (let pageNumber = 1; pageNumber <= maxQualityPages; pageNumber++) {
+      const page = await genesysRequest<{
+        totalHits?: number;
+        conversations?: ConversationItem[];
+      }>(organizationId, "/api/v2/analytics/conversations/details/query", {
+        method: "POST",
+        body: {
+          interval: interval2h,
+          order: "desc",
+          orderBy: "conversationStart",
+          paging: { pageSize, pageNumber },
+          segmentFilters: voiceSegmentFilter
+        }
+      });
+
+      const batch = page.conversations ?? [];
+      totalHits = page.totalHits ?? totalHits;
+      qualityConversations.push(...batch);
+      if (batch.length < pageSize || (page.totalHits !== undefined && qualityConversations.length >= page.totalHits)) {
+        break;
+      }
+    }
+
+    voiceQualityQuerySucceeded = true;
+    realTimeSampleSize = qualityConversations.length;
+    realTimeSampleTruncated =
+      totalHits !== undefined
+        ? totalHits > qualityConversations.length
+        : qualityConversations.length === pageSize * maxQualityPages;
+    realTimeSampleTotal = totalHits ?? (realTimeSampleTruncated ? null : qualityConversations.length);
+
     const mosValues: number[] = [];
     const latencyValues: number[] = [];
     let totalReceivedPackets = 0;
     let totalDiscardedPackets = 0;
 
-    for (const conversation of allConversations) {
+    for (const conversation of qualityConversations) {
       let hasEndpointMos = false;
       for (const participant of conversation.participants ?? []) {
         for (const session of participant.sessions ?? []) {
@@ -490,22 +601,8 @@ export async function getRealAnalytics(organizationId: string): Promise<Analytic
       if (!hasEndpointMos && typeof conversation.mediaStatsMinConversationMos === "number" && conversation.mediaStatsMinConversationMos > 0) {
         mosValues.push(conversation.mediaStatsMinConversationMos);
       }
-
-      if (conversation.conversationEnd != null) continue;
-      const hasActiveVoiceSegment = (conversation.participants ?? []).some((participant) =>
-        (participant.sessions ?? []).some(
-          (session) =>
-            session.mediaType === "voice" &&
-            (session.segments ?? []).some((segment) => segment.segmentEnd == null)
-        )
-      );
-      if (!hasActiveVoiceSegment) continue;
-      if (conversation.originatingDirection === "inbound") activeInbound++;
-      if (conversation.originatingDirection === "outbound") activeOutbound++;
     }
 
-    inboundRealTime = activeInbound;
-    outboundRealTime = activeOutbound;
     mosAverage =
       mosValues.length > 0
         ? Number((mosValues.reduce((a, b) => a + b, 0) / mosValues.length).toFixed(2))
@@ -517,10 +614,14 @@ export async function getRealAnalytics(organizationId: string): Promise<Analytic
     const totalPackets = totalReceivedPackets + totalDiscardedPackets;
     packetLossPercent =
       totalPackets > 0 ? Number(((totalDiscardedPackets / totalPackets) * 100).toFixed(2)) : null;
+    voiceQualityAvailable = mosValues.length > 0 || latencyValues.length > 0 || totalPackets > 0;
   } catch (error) {
     if (error instanceof AppError && (error.statusCode === 401 || error.statusCode === 429)) {
       throw error;
     }
+    realTimeCallsAvailable = false;
+    voiceQualityAvailable = false;
+    voiceQualityQuerySucceeded = false;
     realTimeCallsError =
       error instanceof Error ? error.message : "Error desconocido consultando llamadas activas.";
   }
@@ -538,11 +639,21 @@ export async function getRealAnalytics(organizationId: string): Promise<Analytic
       voiceServiceDenominator > 0
         ? Number(((voiceServiceNumerator / voiceServiceDenominator) * 100).toFixed(1))
         : null,
-    averageAnswerSeconds: answerCount ? Math.round(answerSum / answerCount / 1000) : 0,
-    averageHandleSeconds: handleCount ? Math.round(handleSum / handleCount / 1000) : 0,
+    averageAnswerSeconds: answerCount ? Math.round(answerSum / answerCount / 1000) : null,
+    averageHandleSeconds: handleCount ? Math.round(handleSum / handleCount / 1000) : null,
     waiting,
     interacting,
     longestWaitingSeconds,
+    queueObservationsAvailable,
+    queueObservationsError,
+    realTimeCallsAvailable,
+    voiceQualityAvailable,
+    voiceQualityQuerySucceeded,
+    realTimeSampleSize,
+    realTimeSampleTotal,
+    realTimeSampleTruncated,
+    serviceLevelNumerator: voiceServiceNumerator,
+    serviceLevelDenominator: voiceServiceDenominator,
     criticalQueues,
     mosAverage,
     latencyMs,

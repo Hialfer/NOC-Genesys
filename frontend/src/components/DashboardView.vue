@@ -1,16 +1,18 @@
 <script setup lang="ts">
 import { computed, onUnmounted, ref, watch } from "vue";
-import { Activity, AlertTriangle, BookOpen, Radio, Search, Server, ShieldCheck, Signal } from "@lucide/vue";
+import { Activity, AlertTriangle, BookOpen, Bot, Radio, Search, Server, ShieldCheck, Signal } from "@lucide/vue";
 import {
   diagnoseConversation,
   fetchCertificateAuthorities,
   fetchDataActions,
+  fetchFlowContainment,
   fetchRunbooks
 } from "../api";
 import type {
   CertificateAuthority,
   ConversationDiagnosis,
   DataActionsData,
+  FlowContainmentSummary,
   MonitoringSnapshot,
   Organization,
   RunbooksData
@@ -20,6 +22,7 @@ import StatusBadge from "./StatusBadge.vue";
 import AlertsTab from "./tabs/AlertsTab.vue";
 import CertificatesTab from "./tabs/CertificatesTab.vue";
 import DiagnosisTab from "./tabs/DiagnosisTab.vue";
+import FlowContainmentTab from "./tabs/FlowContainmentTab.vue";
 import IntegrationsTab from "./tabs/IntegrationsTab.vue";
 import RunbooksTab from "./tabs/RunbooksTab.vue";
 import SummaryTab from "./tabs/SummaryTab.vue";
@@ -39,6 +42,7 @@ const activeTab = ref("Resumen");
 const tabs = [
   "Resumen",
   "Telefonía y red",
+  "Bots / IVR",
   "APIs e integraciones",
   "Certificados",
   "Diagnóstico",
@@ -63,6 +67,10 @@ const dataActions = ref<DataActionsData | null>(null);
 const dataActionsLoading = ref(false);
 const dataActionsError = ref("");
 
+const flowContainment = ref<FlowContainmentSummary | null>(null);
+const flowContainmentLoading = ref(false);
+const flowContainmentError = ref("");
+
 let tabController: AbortController | null = null;
 let diagnosisController: AbortController | null = null;
 
@@ -80,7 +88,20 @@ async function loadTabData(organizationId: string, tab: string): Promise<void> {
   tabController = controller;
   const signal = controller.signal;
 
-  if (tab === "APIs e integraciones") {
+  if (tab === "Bots / IVR") {
+    flowContainmentLoading.value = true;
+    flowContainmentError.value = "";
+    try {
+      const result = await fetchFlowContainment(organizationId, signal);
+      if (!signal.aborted) flowContainment.value = result;
+    } catch (error) {
+      if (isAbortError(error)) return;
+      flowContainment.value = null;
+      flowContainmentError.value = error instanceof Error ? error.message : "No se pudieron cargar los datos de contención.";
+    } finally {
+      if (tabController === controller) flowContainmentLoading.value = false;
+    }
+  } else if (tab === "APIs e integraciones") {
     dataActionsLoading.value = true;
     dataActionsError.value = "";
     try {
@@ -160,6 +181,8 @@ watch(
     conversationIdInput.value = "";
     diagnosis.value = null;
     diagnosisError.value = "";
+    flowContainment.value = null;
+    flowContainmentError.value = "";
   }
 );
 
@@ -203,7 +226,7 @@ onUnmounted(() => {
 
     <nav class="tabs" aria-label="Secciones de monitoreo">
       <button v-for="(tab, index) in tabs" :key="tab" :class="{ active: activeTab === tab }" @click="activeTab = tab">
-        <component :is="[Activity, Radio, Server, ShieldCheck, Search, BookOpen, AlertTriangle][index]" :size="16" />
+        <component :is="[Activity, Radio, Bot, Server, ShieldCheck, Search, BookOpen, AlertTriangle][index]" :size="16" />
         {{ tab }}
         <span v-if="tab === 'Alertas' && activeAlerts.length" class="tab-count">{{ activeAlerts.length }}</span>
       </button>
@@ -224,6 +247,12 @@ onUnmounted(() => {
     <TelephonyTab
       v-else-if="activeTab === 'Telefonía y red'"
       :snapshot="snapshot"
+    />
+    <FlowContainmentTab
+      v-else-if="activeTab === 'Bots / IVR'"
+      :containment="flowContainment"
+      :loading="flowContainmentLoading"
+      :error="flowContainmentError"
     />
     <IntegrationsTab
       v-else-if="activeTab === 'APIs e integraciones'"

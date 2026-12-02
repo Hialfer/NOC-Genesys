@@ -9,7 +9,8 @@
     "dev": "concurrently -k -n API,WEB -c cyan,magenta \"npm:dev --workspace backend\" \"npm:dev --workspace frontend\"",
     "dev:backend": "npm run dev --workspace backend",
     "dev:frontend": "npm run dev --workspace frontend",
-    "build": "npm run build --workspace backend && npm run build --workspace frontend"
+    "build": "npm run build --workspace backend && npm run build --workspace frontend",
+    "manual:pdf": "node scripts/generate-manual-pdf.mjs"
   },
   "devDependencies": {
     "concurrently": "^9.1.2"

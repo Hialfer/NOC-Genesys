@@ -54,11 +54,21 @@ export async function getMonitoringSnapshot(organizationId: string): Promise<Mon
     outboundRealTime: number | null;
     realTimeCallsError: string | null;
     serviceLevel: number | null;
-    averageAnswerSeconds: number;
-    averageHandleSeconds: number;
+    averageAnswerSeconds: number | null;
+    averageHandleSeconds: number | null;
     waiting: number;
     interacting: number;
     longestWaitingSeconds: number;
+    queueObservationsAvailable: boolean;
+    queueObservationsError: string | null;
+    realTimeCallsAvailable: boolean;
+    voiceQualityAvailable: boolean;
+    voiceQualityQuerySucceeded: boolean;
+    realTimeSampleSize: number;
+    realTimeSampleTotal: number | null;
+    realTimeSampleTruncated: boolean;
+    serviceLevelNumerator: number;
+    serviceLevelDenominator: number;
     criticalQueues: MonitoringSnapshot["criticalQueues"];
     mosAverage: number | null;
     latencyMs: number | null;
@@ -73,11 +83,21 @@ export async function getMonitoringSnapshot(organizationId: string): Promise<Mon
     outboundRealTime: null,
     realTimeCallsError: null,
     serviceLevel: null,
-    averageAnswerSeconds: 0,
-    averageHandleSeconds: 0,
+    averageAnswerSeconds: null,
+    averageHandleSeconds: null,
     waiting: 0,
     interacting: 0,
     longestWaitingSeconds: 0,
+    queueObservationsAvailable: false,
+    queueObservationsError: null,
+    realTimeCallsAvailable: false,
+    voiceQualityAvailable: false,
+    voiceQualityQuerySucceeded: false,
+    realTimeSampleSize: 0,
+    realTimeSampleTotal: 0,
+    realTimeSampleTruncated: false,
+    serviceLevelNumerator: 0,
+    serviceLevelDenominator: 0,
     criticalQueues: [],
     mosAverage: null,
     latencyMs: null,
@@ -115,7 +135,8 @@ export async function getMonitoringSnapshot(organizationId: string): Promise<Mon
     extractAppError(edgesResult),
     extractAppError(trunksResult),
     extractAppError(certificatesResult),
-    extractAppError(recentChangesResult)
+    extractAppError(recentChangesResult),
+    extractAppError(integrationsAlertsResult)
   ].filter((err): err is AppError => err !== null);
 
   const authError = allErrors.find(
@@ -181,20 +202,48 @@ export async function getMonitoringSnapshot(organizationId: string): Promise<Mon
   );
   const saturatedExternalTrunks = trunkStatuses.filter(
     ({ trunk, saturationPercent }) =>
-      trunk.trunkType === "EXTERNAL" && saturationPercent !== null && saturationPercent >= 80
+      trunk.trunkType === "EXTERNAL" && saturationPercent !== null && saturationPercent >= 90
   );
   const callFlowSaturated =
     analyticsAvailable &&
+    analytics.queueObservationsAvailable &&
     ((analytics.waiting > 0 && presenceAvailable && agents.available === 0) ||
       analytics.longestWaitingSeconds >= 120 ||
       analytics.waiting >= 10);
   const hasCriticalEdge = edges.some((edge) => edge.status === "Crítico");
   const hasInactiveEdge = edges.some((edge) => edge.status !== "Operativo");
+  const presenceForbidden =
+    presenceResult.status === "rejected" &&
+    presenceResult.reason instanceof AppError &&
+    presenceResult.reason.statusCode === 403;
+  const analyticsForbidden =
+    analyticsResult.status === "rejected" &&
+    analyticsResult.reason instanceof AppError &&
+    analyticsResult.reason.statusCode === 403;
+  const queueObservationsForbidden =
+    analyticsForbidden ||
+    (analyticsAvailable &&
+      !analytics.queueObservationsAvailable &&
+      (analytics.queueObservationsError?.toLocaleLowerCase().includes("permisos") ?? false));
+  const realTimeCallsForbidden =
+    analyticsForbidden ||
+    (analyticsAvailable &&
+      !analytics.realTimeCallsAvailable &&
+      (analytics.realTimeCallsError?.toLocaleLowerCase().includes("permisos") ?? false));
+
+  const monitoringDataDegraded =
+    !presenceAvailable ||
+    !analyticsAvailable ||
+    !analytics.queueObservationsAvailable ||
+    !analytics.realTimeCallsAvailable ||
+    !analytics.voiceQualityQuerySucceeded ||
+    !trunksAvailable ||
+    !edgesAvailable;
   const overallStatus: ServiceStatus = authError
     ? "Sin datos"
     : hasCriticalExternalTrunk || hasCriticalEdge
       ? "Crítico"
-      : hasDegradedExternalTrunk || hasInactiveEdge || callFlowSaturated
+      : hasDegradedExternalTrunk || hasInactiveEdge || callFlowSaturated || monitoringDataDegraded
         ? "Degradado"
         : presenceAvailable || analyticsAvailable || trunksAvailable || edgesAvailable
           ? "Operativo"
@@ -219,6 +268,104 @@ export async function getMonitoringSnapshot(organizationId: string): Promise<Mon
       time: nowIso,
       component: "Genesys API",
       message: rateLimitError.message
+    });
+  }
+  if (presenceResult.status === "rejected" && !authError && !rateLimitError) {
+    alerts.push({
+      id: `${organizationId}-agents-unavailable`,
+      severity: "Advertencia",
+      time: nowIso,
+      component: "Agentes",
+      message: "No se pudieron consultar los estados de agentes en Genesys Cloud."
+    });
+  }
+  if (analyticsResult.status === "rejected" && !authError && !rateLimitError) {
+    alerts.push({
+      id: `${organizationId}-analytics-unavailable`,
+      severity: "Advertencia",
+      time: nowIso,
+      component: "Analytics",
+      message: "No se pudieron consultar las métricas de Analytics de Genesys Cloud."
+    });
+  }
+  if (analyticsAvailable && !analytics.queueObservationsAvailable) {
+    alerts.push({
+      id: `${organizationId}-queue-observations-unavailable`,
+      severity: "Advertencia",
+      time: nowIso,
+      component: "Colas",
+      message: analytics.queueObservationsError ?? "No se pudieron consultar las observaciones de colas."
+    });
+  }
+  if (analyticsAvailable && !analytics.realTimeCallsAvailable) {
+    alerts.push({
+      id: `${organizationId}-realtime-calls-unavailable`,
+      severity: "Advertencia",
+      time: nowIso,
+      component: "Llamadas activas",
+      message: analytics.realTimeCallsError ?? "No se pudo determinar el total completo de llamadas activas."
+    });
+  }
+  if (analyticsAvailable && !analytics.voiceQualityQuerySucceeded) {
+    alerts.push({
+      id: `${organizationId}-voice-quality-unavailable`,
+      severity: "Advertencia",
+      time: nowIso,
+      component: "Calidad de voz",
+      message: "No se pudieron consultar muestras actuales de calidad de voz."
+    });
+  }
+  if (edgesResult.status === "rejected" && !edgesForbidden && !authError && !rateLimitError) {
+    alerts.push({
+      id: `${organizationId}-edges-unavailable`,
+      severity: "Advertencia",
+      time: nowIso,
+      component: "Edges",
+      message: "No se pudieron consultar los Edges de Genesys Cloud."
+    });
+  }
+  if (trunksResult.status === "rejected" && !trunksForbidden && !authError && !rateLimitError) {
+    alerts.push({
+      id: `${organizationId}-trunks-unavailable`,
+      severity: "Advertencia",
+      time: nowIso,
+      component: "Telefonía",
+      message: "No se pudieron consultar las troncales de Genesys Cloud."
+    });
+  }
+  if (certificatesResult.status === "rejected" && !authError && !rateLimitError) {
+    alerts.push({
+      id: `${organizationId}-certificates-unavailable`,
+      severity: "Advertencia",
+      time: nowIso,
+      component: "Certificados",
+      message: "No se pudieron consultar los certificados de Genesys Cloud."
+    });
+  }
+  if (integrationsAlertsResult.status === "rejected" && !authError && !rateLimitError) {
+    alerts.push({
+      id: `${organizationId}-integrations-unavailable`,
+      severity: "Advertencia",
+      time: nowIso,
+      component: "Integraciones",
+      message: "No se pudieron consultar las alertas de integraciones."
+    });
+  }
+  const recentChangesAvailable =
+    recentChangesResult.status === "fulfilled" && recentChangesResult.value.available;
+  const recentChangesError =
+    recentChangesResult.status === "fulfilled"
+      ? recentChangesResult.value.error
+      : recentChangesResult.reason instanceof AppError
+        ? recentChangesResult.reason.message
+        : "No se pudieron consultar los cambios recientes de Genesys Cloud.";
+  if (!recentChangesAvailable) {
+    alerts.push({
+      id: `${organizationId}-audit-unavailable`,
+      severity: "Advertencia",
+      time: nowIso,
+      component: "Auditoría",
+      message: recentChangesError ?? "No se pudieron consultar los cambios recientes de Genesys Cloud."
     });
   }
 
@@ -269,14 +416,37 @@ export async function getMonitoringSnapshot(organizationId: string): Promise<Mon
     });
   }
   if (saturatedExternalTrunks.length > 0) {
-    const highest = Math.max(...saturatedExternalTrunks.map((item) => item.saturationPercent ?? 0));
-    alerts.push({
-      id: `${organizationId}-trunk-saturation`,
-      severity: highest >= 95 ? "Crítica" : "Advertencia",
-      time: nowIso,
-      component: "Telefonía",
-      message: `Saturación en troncal externa (${highest}% de capacidad máxima de llamadas simultáneas).`
-    });
+    // Emit one critical alert per saturation threshold level (90 / 95 / 100 %)
+    const trunks100 = saturatedExternalTrunks.filter((t) => (t.saturationPercent ?? 0) >= 100);
+    const trunks95  = saturatedExternalTrunks.filter((t) => (t.saturationPercent ?? 0) >= 95 && (t.saturationPercent ?? 0) < 100);
+    const trunks90  = saturatedExternalTrunks.filter((t) => (t.saturationPercent ?? 0) >= 90 && (t.saturationPercent ?? 0) < 95);
+    if (trunks100.length > 0) {
+      alerts.push({
+        id: `${organizationId}-trunk-saturation-100`,
+        severity: "Crítica",
+        time: nowIso,
+        component: "Telefonía",
+        message: `🚨 Saturación total (100%): ${trunks100.map((t) => t.trunk.trunkName).join(", ")}. Ningún canal disponible — las llamadas serán rechazadas.`
+      });
+    }
+    if (trunks95.length > 0) {
+      alerts.push({
+        id: `${organizationId}-trunk-saturation-95`,
+        severity: "Crítica",
+        time: nowIso,
+        component: "Telefonía",
+        message: `⚠️ Saturación crítica (≥95%): ${trunks95.map((t) => `${t.trunk.trunkName} ${t.saturationPercent}%`).join(", ")}. Capacidad casi agotada.`
+      });
+    }
+    if (trunks90.length > 0) {
+      alerts.push({
+        id: `${organizationId}-trunk-saturation-90`,
+        severity: "Advertencia",
+        time: nowIso,
+        component: "Telefonía",
+        message: `⚠️ Saturación elevada (≥90%): ${trunks90.map((t) => `${t.trunk.trunkName} ${t.saturationPercent}%`).join(", ")}. Monitorear de cerca.`
+      });
+    }
   }
   if (callFlowSaturated) {
     alerts.push({
@@ -314,7 +484,7 @@ export async function getMonitoringSnapshot(organizationId: string): Promise<Mon
   }
 
   const recentChanges: MonitoringSnapshot["recentChanges"] =
-    recentChangesResult.status === "fulfilled" ? recentChangesResult.value : [];
+    recentChangesResult.status === "fulfilled" ? recentChangesResult.value.changes : [];
 
   const telemetry = getApiTelemetry(organizationId);
   const analyticsFailureMessage =
@@ -328,26 +498,60 @@ export async function getMonitoringSnapshot(organizationId: string): Promise<Mon
     organizationId,
     generatedAt: nowIso,
     overallStatus,
+    availability: {
+      analytics: analyticsAvailable,
+      queueObservations: analyticsAvailable && analytics.queueObservationsAvailable,
+      realTimeCalls: analyticsAvailable && analytics.realTimeCallsAvailable,
+      voiceQuality: analyticsAvailable && analytics.voiceQualityAvailable,
+      agents: presenceAvailable,
+      trunks: trunksAvailable,
+      edges: edgesAvailable,
+      alerts: true,
+      recentChanges: recentChangesAvailable,
+      realTimeSampleSize: analytics.realTimeSampleSize,
+      realTimeSampleTotal: analytics.realTimeSampleTotal,
+      realTimeSampleTruncated: analytics.realTimeSampleTruncated,
+      analyticsForbidden,
+      queueObservationsForbidden,
+      realTimeCallsForbidden,
+      agentsForbidden: presenceForbidden,
+      trunksForbidden,
+      edgesForbidden
+    },
     summary: {
-      waitingInteractions: analyticsAvailable ? analytics.waiting : 0,
-      maxWaitSeconds: analyticsAvailable ? analytics.longestWaitingSeconds : 0,
+      waitingInteractions:
+        analyticsAvailable && analytics.queueObservationsAvailable ? analytics.waiting : 0,
+      maxWaitSeconds:
+        analyticsAvailable && analytics.queueObservationsAvailable ? analytics.longestWaitingSeconds : 0,
+      averageAnswerSeconds: analyticsAvailable ? analytics.averageAnswerSeconds : null,
+      averageHandleSeconds: analyticsAvailable ? analytics.averageHandleSeconds : null,
       slaPercent: analyticsAvailable ? analytics.serviceLevel : null,
-      interactingCalls: analyticsAvailable ? analytics.interacting : 0,
+      slaNumerator: analyticsAvailable ? analytics.serviceLevelNumerator : 0,
+      slaDenominator: analyticsAvailable ? analytics.serviceLevelDenominator : 0,
+      interactingCalls:
+        analyticsAvailable && analytics.queueObservationsAvailable ? analytics.interacting : 0,
+      offeredCalls: analyticsAvailable ? analytics.offered : 0,
+      answeredCalls: analyticsAvailable ? analytics.answered : 0,
+      abandonedCalls: analyticsAvailable ? analytics.abandoned : 0,
       inboundCalls: analyticsAvailable ? analytics.inbound : 0,
       outboundCalls: analyticsAvailable ? analytics.outbound : 0,
-      inboundRealTimeCalls: analyticsAvailable ? analytics.inboundRealTime : null,
-      outboundRealTimeCalls: analyticsAvailable ? analytics.outboundRealTime : null,
+      inboundRealTimeCalls:
+        analyticsAvailable && analytics.realTimeCallsAvailable ? analytics.inboundRealTime : null,
+      outboundRealTimeCalls:
+        analyticsAvailable && analytics.realTimeCallsAvailable ? analytics.outboundRealTime : null,
       realTimeCallsError: analyticsAvailable ? analytics.realTimeCallsError : analyticsFailureMessage,
       agents
     },
-    criticalQueues: analyticsAvailable ? analytics.criticalQueues : [],
+    criticalQueues:
+      analyticsAvailable && analytics.queueObservationsAvailable ? analytics.criticalQueues : [],
     telephony: {
       dataSource: telephonyDataSource,
       platformRegion: organization.region,
-      mosAverage: analyticsAvailable ? analytics.mosAverage : null,
+      mosAverage: analyticsAvailable && analytics.voiceQualityAvailable ? analytics.mosAverage : null,
       jitterMs: null,
-      latencyMs: analyticsAvailable ? analytics.latencyMs : null,
-      packetLossPercent: analyticsAvailable ? analytics.packetLossPercent : null,
+      latencyMs: analyticsAvailable && analytics.voiceQualityAvailable ? analytics.latencyMs : null,
+      packetLossPercent:
+        analyticsAvailable && analytics.voiceQualityAvailable ? analytics.packetLossPercent : null,
       sipTrunks: trunkStatuses.map(({ trunk, concurrentChannels, saturationPercent, status }) => ({
         trunkId: trunk.trunkId,
         name: trunk.trunkName,
@@ -402,6 +606,7 @@ export async function getMonitoringSnapshot(organizationId: string): Promise<Mon
       }
     },
     recentChanges,
+    recentChangesError: recentChangesAvailable ? null : recentChangesError,
     alerts
   };
 }

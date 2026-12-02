@@ -43,10 +43,10 @@ const filteredCertificates = computed(() => {
     </label>
   </div>
   <div class="metrics-grid">
-    <MetricCard label="Total certificados" :value="certificates.length" :icon="ShieldCheck" />
-    <MetricCard label="Advertencia ≤ 20 días" :value="warningCount" :icon="AlertTriangle" tone="amber" />
-    <MetricCard label="Urgentes ≤ 15 días" :value="urgentCount" :icon="AlertTriangle" tone="red" />
-    <MetricCard label="Expirados" :value="expiredCount" :icon="X" tone="red" />
+    <MetricCard label="Total certificados" :value="error ? (/permiso/i.test(error) ? 'Sin permisos' : 'Sin datos') : certificates.length" :icon="ShieldCheck" />
+    <MetricCard label="Advertencia ≤ 20 días" :value="error ? (/permiso/i.test(error) ? 'Sin permisos' : 'Sin datos') : warningCount" :icon="AlertTriangle" tone="amber" />
+    <MetricCard label="Urgentes ≤ 15 días" :value="error ? (/permiso/i.test(error) ? 'Sin permisos' : 'Sin datos') : urgentCount" :icon="AlertTriangle" tone="red" />
+    <MetricCard label="Expirados" :value="error ? (/permiso/i.test(error) ? 'Sin permisos' : 'Sin datos') : expiredCount" :icon="X" tone="red" />
   </div>
   <article class="panel table-panel full-panel srtp-panel">
     <div class="panel-heading"><div><span class="eyebrow">GENESYS CLOUD</span><h3>Autoridades de certificados</h3></div><ShieldCheck :size="18" /></div>

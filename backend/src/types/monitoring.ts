@@ -4,11 +4,38 @@ export interface MonitoringSnapshot {
   organizationId: string;
   generatedAt: string;
   overallStatus: ServiceStatus;
+  availability: {
+    analytics: boolean;
+    queueObservations: boolean;
+    realTimeCalls: boolean;
+    voiceQuality: boolean;
+    agents: boolean;
+    trunks: boolean;
+    edges: boolean;
+    alerts: boolean;
+    recentChanges: boolean;
+    realTimeSampleSize: number;
+    realTimeSampleTotal: number | null;
+    realTimeSampleTruncated: boolean;
+    analyticsForbidden?: boolean;
+    queueObservationsForbidden?: boolean;
+    realTimeCallsForbidden?: boolean;
+    agentsForbidden?: boolean;
+    trunksForbidden?: boolean;
+    edgesForbidden?: boolean;
+  };
   summary: {
     waitingInteractions: number;
     maxWaitSeconds: number;
+    averageAnswerSeconds: number | null;
+    averageHandleSeconds: number | null;
     slaPercent: number | null;
+    slaNumerator: number;
+    slaDenominator: number;
     interactingCalls: number;
+    offeredCalls: number;
+    answeredCalls: number;
+    abandonedCalls: number;
     inboundCalls: number;
     outboundCalls: number;
     inboundRealTimeCalls: number | null;
@@ -91,9 +118,10 @@ export interface MonitoringSnapshot {
   }>;
   recentChanges: Array<{
     id: string;
-    time: string;
-    category: "Architect" | "Call Route" | "Data Table" | "Trunk" | "Edge" | "OAuth";
+    time: string | null;
+    category: "Architect" | "Call Route" | "Data Table" | "Trunk" | "Edge" | "OAuth" | "Otro";
     action: string;
     detail: string;
   }>;
+  recentChangesError: string | null;
 }

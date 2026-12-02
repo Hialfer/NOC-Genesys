@@ -2,6 +2,7 @@ import type { Request, Response, NextFunction } from "express";
 import { AppError } from "../errors/app-error.js";
 import { listCertificateAuthorities } from "../services/genesys-certificate-service.js";
 import { listDataActions } from "../services/genesys-data-actions-service.js";
+import { getFlowContainment } from "../services/genesys-flow-containment-service.js";
 import { listGenesysTrunksWithSrtp } from "../services/genesys-trunk-service.js";
 import { getMonitoringSnapshot } from "../services/monitoring-service.js";
 import { diagnoseConversation, getRunbooks } from "../services/noc-support-service.js";
@@ -80,6 +81,18 @@ export async function getDataActions(req: Request, res: Response, next: NextFunc
       throw new AppError("Se requiere organizationId.", 400, "ORGANIZATION_ID_REQUIRED");
     }
     res.json({ data: await listDataActions(organizationId) });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function getFlowContainmentController(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const organizationId = req.query.organizationId;
+    if (typeof organizationId !== "string" || !organizationId.trim()) {
+      throw new AppError("Se requiere organizationId.", 400, "ORGANIZATION_ID_REQUIRED");
+    }
+    res.json({ data: await getFlowContainment(organizationId) });
   } catch (error) {
     next(error);
   }

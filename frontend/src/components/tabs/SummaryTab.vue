@@ -41,21 +41,40 @@ const healthRingStyle = computed(() => {
     <span class="sample-note"><span class="live-pulse"></span> Datos reales de Genesys Cloud</span>
   </div>
   <div class="metrics-grid">
-    <MetricCard label="Llamadas en espera" :value="snapshot.summary.waitingInteractions" :icon="Headphones" />
-    <MetricCard label="Espera máxima actual" :value="formatWait(snapshot.summary.maxWaitSeconds)" :icon="Clock3" tone="amber" />
-    <MetricCard label="Entrantes activas" :value="snapshot.summary.inboundRealTimeCalls ?? 'Sin datos'" :icon="Headphones" tone="green" />
-    <MetricCard label="Salientes activas" :value="snapshot.summary.outboundRealTimeCalls ?? 'Sin datos'" :icon="Activity" tone="cyan" />
+    <MetricCard
+      label="Llamadas en espera"
+      :value="snapshot.availability.queueObservations ? snapshot.summary.waitingInteractions : (snapshot.availability.queueObservationsForbidden ? 'Sin permisos' : 'Sin datos')"
+      :icon="Headphones"
+    />
+    <MetricCard
+      label="Espera máxima actual"
+      :value="snapshot.availability.queueObservations ? formatWait(snapshot.summary.maxWaitSeconds) : (snapshot.availability.queueObservationsForbidden ? 'Sin permisos' : 'Sin datos')"
+      :icon="Clock3"
+      tone="amber"
+    />
+    <MetricCard
+      label="Entrantes activas"
+      :value="snapshot.summary.inboundRealTimeCalls ?? (snapshot.availability.realTimeCallsForbidden ? 'Sin permisos' : 'Sin datos')"
+      :icon="Headphones"
+      tone="green"
+    />
+    <MetricCard
+      label="Salientes activas"
+      :value="snapshot.summary.outboundRealTimeCalls ?? (snapshot.availability.realTimeCallsForbidden ? 'Sin permisos' : 'Sin datos')"
+      :icon="Activity"
+      tone="cyan"
+    />
     <MetricCard
       label="Nivel de servicio"
-      :value="snapshot.summary.slaPercent === null ? 'Sin datos' : snapshot.summary.slaPercent"
+      :value="snapshot.summary.slaPercent === null ? (snapshot.availability.analyticsForbidden ? 'Sin permisos' : 'Sin datos') : snapshot.summary.slaPercent"
       :unit="snapshot.summary.slaPercent === null ? undefined : '%'"
       :icon="ShieldCheck"
       tone="green"
     />
     <MetricCard
       label="Agentes activos"
-      :value="agentsTotal"
-      :detail="`${snapshot.summary.agents.available} disponibles`"
+      :value="snapshot.availability.agents ? agentsTotal : (snapshot.availability.agentsForbidden ? 'Sin permisos' : 'Sin datos')"
+      :detail="snapshot.availability.agents ? `${snapshot.summary.agents.available} disponibles` : (snapshot.availability.agentsForbidden ? 'Sin permisos de presencia' : 'Sin datos de presencia')"
       :icon="Users"
     />
   </div>
@@ -63,17 +82,18 @@ const healthRingStyle = computed(() => {
     <article class="panel">
       <div class="panel-heading"><div><span class="eyebrow">DISTRIBUCIÓN</span><h3>Estado de agentes</h3></div><Users :size="18" /></div>
       <div class="agent-list">
-        <div class="agent-row"><span><i class="legend-dot green"></i>Disponibles</span><strong>{{ snapshot.summary.agents.available }}</strong></div>
-        <div class="agent-row"><span><i class="legend-dot cyan"></i>En llamada</span><strong>{{ snapshot.summary.agents.onCall }}</strong></div>
-        <div class="agent-row"><span><i class="legend-dot amber"></i>En pausa</span><strong>{{ snapshot.summary.agents.onBreak }}</strong></div>
-        <div class="agent-row"><span><i class="legend-dot violet"></i>ACW</span><strong>{{ snapshot.summary.agents.acw }}</strong></div>
+        <div class="agent-row"><span><i class="legend-dot green"></i>Disponibles</span><strong>{{ snapshot.availability.agents ? snapshot.summary.agents.available : (snapshot.availability.agentsForbidden ? "Sin permisos" : "Sin datos") }}</strong></div>
+        <div class="agent-row"><span><i class="legend-dot cyan"></i>En llamada</span><strong>{{ snapshot.availability.agents ? snapshot.summary.agents.onCall : (snapshot.availability.agentsForbidden ? "Sin permisos" : "Sin datos") }}</strong></div>
+        <div class="agent-row"><span><i class="legend-dot amber"></i>En pausa</span><strong>{{ snapshot.availability.agents ? snapshot.summary.agents.onBreak : (snapshot.availability.agentsForbidden ? "Sin permisos" : "Sin datos") }}</strong></div>
+        <div class="agent-row"><span><i class="legend-dot violet"></i>ACW</span><strong>{{ snapshot.availability.agents ? snapshot.summary.agents.acw : (snapshot.availability.agentsForbidden ? "Sin permisos" : "Sin datos") }}</strong></div>
       </div>
-      <div class="agent-bar">
+      <div v-if="snapshot.availability.agents" class="agent-bar">
         <span class="bar-green" :style="{ width: agentsTotal ? `${(snapshot.summary.agents.available / agentsTotal) * 100}%` : '0%' }"></span>
         <span class="bar-cyan" :style="{ width: agentsTotal ? `${(snapshot.summary.agents.onCall / agentsTotal) * 100}%` : '0%' }"></span>
         <span class="bar-amber" :style="{ width: agentsTotal ? `${(snapshot.summary.agents.onBreak / agentsTotal) * 100}%` : '0%' }"></span>
         <span class="bar-violet" :style="{ width: agentsTotal ? `${(snapshot.summary.agents.acw / agentsTotal) * 100}%` : '0%' }"></span>
       </div>
+      <div v-else class="table-message">{{ snapshot.availability.agentsForbidden ? "Sin permisos OAuth para consultar presencia de agentes." : "Sin datos de presencia de agentes." }}</div>
     </article>
     <article class="panel">
       <div class="panel-heading"><div><span class="eyebrow">SERVICIO</span><h3>Salud de la plataforma</h3></div><Activity :size="18" /></div>
@@ -81,7 +101,7 @@ const healthRingStyle = computed(() => {
         <div class="health-ring" :style="healthRingStyle">
           <span>
             <strong>{{ snapshot.summary.slaPercent ?? "—" }}</strong>
-            <small>{{ snapshot.summary.slaPercent === null ? "Sin datos" : "% SLA" }}</small>
+            <small>{{ snapshot.summary.slaPercent === null ? (snapshot.availability.analyticsForbidden ? "Sin permisos" : "Sin datos") : "% SLA" }}</small>
           </span>
         </div>
         <div class="health-copy">
@@ -94,7 +114,8 @@ const healthRingStyle = computed(() => {
   </div>
   <article class="panel table-panel full-panel">
     <div class="panel-heading"><div><span class="eyebrow">COLAS · DIAGNÓSTICO RÁPIDO</span><h3>Colas críticas</h3></div><Headphones :size="18" /></div>
-    <div v-if="!snapshot.criticalQueues.length" class="table-message">No hay colas críticas reportadas o la observación no devolvió datos.</div>
+    <div v-if="!snapshot.availability.queueObservations" class="table-message">{{ snapshot.availability.queueObservationsForbidden ? "Sin permisos OAuth para consultar observaciones de colas." : "Sin datos de observaciones de colas." }}</div>
+    <div v-else-if="!snapshot.criticalQueues.length" class="table-message">No hay colas críticas reportadas.</div>
     <div v-else class="data-table critical-queues-table">
       <div class="table-head"><span>Cola</span><span>Esperando</span><span>EWT</span><span>SLA</span><span>Agentes disponible / llamada / pausa / ACW</span></div>
       <div v-for="queue in snapshot.criticalQueues" :key="queue.queueId" class="table-row">
@@ -114,10 +135,10 @@ const healthRingStyle = computed(() => {
     <article class="panel compact-panel">
       <div class="panel-heading"><div><span class="eyebrow">VOZ</span><h3>Calidad de audio</h3></div><AudioLines :size="18" /></div>
       <div class="quality-stats">
-        <div><strong>{{ snapshot.telephony.mosAverage == null ? "Sin datos" : snapshot.telephony.mosAverage }}</strong><span>MOS promedio</span></div>
-        <div><strong>{{ snapshot.telephony.latencyMs == null ? "Sin datos" : `${snapshot.telephony.latencyMs} ms` }}</strong><span>Latencia</span></div>
+        <div><strong>{{ snapshot.telephony.mosAverage == null ? (snapshot.availability.realTimeCallsForbidden ? "Sin permisos" : "Sin datos") : snapshot.telephony.mosAverage }}</strong><span>MOS promedio</span></div>
+        <div><strong>{{ snapshot.telephony.latencyMs == null ? (snapshot.availability.realTimeCallsForbidden ? "Sin permisos" : "Sin datos") : `${snapshot.telephony.latencyMs} ms` }}</strong><span>Latencia</span></div>
         <div><strong>{{ snapshot.telephony.jitterMs == null ? "N/D vía API" : `${snapshot.telephony.jitterMs} ms` }}</strong><span>Jitter</span></div>
-        <div><strong>{{ snapshot.telephony.packetLossPercent == null ? "N/D vía API" : `${snapshot.telephony.packetLossPercent}%` }}</strong><span>Pérdida de paquetes</span></div>
+        <div><strong>{{ snapshot.telephony.packetLossPercent == null ? (snapshot.availability.realTimeCallsForbidden ? "Sin permisos" : "Sin datos") : `${snapshot.telephony.packetLossPercent}%` }}</strong><span>Pérdida de paquetes</span></div>
       </div>
     </article>
     <article class="panel compact-panel">

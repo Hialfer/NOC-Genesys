@@ -45,6 +45,7 @@ export interface OAuthClientSummary {
   registeredRedirectUri: string[];
   roles: string[];
   allDivisions: boolean;
+  dateCreated: string | null;
   dateModified: string | null;
   serviceUsage: string;
   securityRisk: "Crítico" | "Advertencia" | "Seguro";
@@ -153,6 +154,7 @@ async function fetchOAuthSecurityInventory(organizationId: string): Promise<{
           registeredRedirectUri?: string[];
           roleIds?: string[];
           roleDivisions?: Array<{ roleId?: string; divisionId?: string }>;
+          dateCreated?: string;
           dateModified?: string;
         }>;
       }>(organizationId, "/api/v2/oauth/clients?pageSize=100"),
@@ -186,6 +188,7 @@ async function fetchOAuthSecurityInventory(organizationId: string): Promise<{
       const hasAdminRole = roles.some((r) => /admin|master|super/i.test(r));
       const allDivisions = (client.roleDivisions ?? []).some((rd) => rd.divisionId === "*");
       const validity = typeof client.accessTokenValiditySeconds === "number" ? client.accessTokenValiditySeconds : null;
+      const dateCreated = client.dateCreated ?? null;
       const dateModified = client.dateModified ?? null;
       const modifiedAgeHours = dateModified ? (nowMs - Date.parse(dateModified)) / (1000 * 60 * 60) : null;
 
@@ -244,6 +247,7 @@ async function fetchOAuthSecurityInventory(organizationId: string): Promise<{
         registeredRedirectUri: redirectUris,
         roles,
         allDivisions,
+        dateCreated,
         dateModified,
         serviceUsage: formatGrantUsage(grantType, redirectUris, typeof client.description === "string" ? client.description.trim() : null),
         securityRisk,
@@ -408,6 +412,9 @@ async function computeListDataActions(organizationId: string): Promise<{
     errorPercent: number | null;
     errors429: number | null;
     errors5xx: number | null;
+    metricsAvailable?: boolean;
+    metricsForbidden?: boolean;
+    metricsError?: string | null;
   };
   platformHealth: PlatformHealthSummary;
   oauthClients: OAuthClientSummary[];
@@ -436,6 +443,9 @@ async function computeListDataActions(organizationId: string): Promise<{
   const interval = `${start.toISOString()}/${end.toISOString()}`;
 
   let globalStats: { count: number; sum: number; p95?: number; p99?: number } | null = null;
+  let metricsAvailable = false;
+  let metricsForbidden = false;
+  let metricsError: string | null = null;
   const actionDurationMap = new Map<string, { count: number; sum: number; p95?: number; p99?: number }>();
   const categoryDurationMap = new Map<string, { count: number; sum: number; p95?: number; p99?: number }>();
   const actionStatusMap = new Map<
@@ -450,6 +460,7 @@ async function computeListDataActions(organizationId: string): Promise<{
       queryActionAggregates(organizationId, interval, ["actionId", "responseStatus"]),
       queryActionAggregates(organizationId, interval, ["actionCategory"])
     ]);
+    metricsAvailable = true;
 
     const firstStats = globalRes[0]?.data?.[0]?.metrics?.[0]?.stats;
     if (firstStats && typeof firstStats.count === "number") {
@@ -512,7 +523,12 @@ async function computeListDataActions(organizationId: string): Promise<{
     if (error instanceof AppError && (error.statusCode === 401 || error.statusCode === 429)) {
       throw error;
     }
-    // Optional if OAuth client lacks analytics:actionAggregate:view
+    if (error instanceof AppError && error.statusCode === 403) {
+      metricsForbidden = true;
+      metricsError = error.message;
+    } else {
+      metricsError = error instanceof Error ? error.message : "No se pudieron consultar las métricas de ejecución.";
+    }
   }
 
   const categoryAgg = new Map<
@@ -530,10 +546,10 @@ async function computeListDataActions(organizationId: string): Promise<{
     const dur = actionDurationMap.get(id);
     const st = actionStatusMap.get(id);
 
-    const executions = dur?.count ?? st?.executions ?? (globalStats ? 0 : null);
-    const errorCount = st ? st.errors : globalStats ? 0 : null;
-    const errors429 = st ? st.errors429 : globalStats ? 0 : null;
-    const errors5xx = st ? st.errors5xx : globalStats ? 0 : null;
+    const executions = dur?.count ?? st?.executions ?? (metricsAvailable ? 0 : null);
+    const errorCount = st ? st.errors : metricsAvailable ? 0 : null;
+    const errors429 = st ? st.errors429 : metricsAvailable ? 0 : null;
+    const errors5xx = st ? st.errors5xx : metricsAvailable ? 0 : null;
 
     if (st) {
       totalErrors += st.errors;
@@ -593,8 +609,8 @@ async function computeListDataActions(organizationId: string): Promise<{
   const categories: DataActionCategorySummary[] = [...categoryAgg.entries()]
     .map(([name, cat]) => {
       const catDur = categoryDurationMap.get(name);
-      const execs = catDur?.count ?? (globalStats ? cat.executions : null);
-      const errCount = globalStats ? cat.errors : null;
+      const execs = catDur?.count ?? (metricsAvailable ? cat.executions : null);
+      const errCount = metricsAvailable ? cat.errors : null;
       const errPct =
         execs !== null && execs > 0 && errCount !== null
           ? Number(((errCount / execs) * 100).toFixed(1))
@@ -610,15 +626,15 @@ async function computeListDataActions(organizationId: string): Promise<{
         percent95DurationSeconds: catDur ? toSeconds(catDur.p95) : null,
         percent99DurationSeconds: catDur ? toSeconds(catDur.p99) : null,
         errorPercent: errPct,
-        errors429: globalStats ? cat.errors429 : null,
-        errors5xx: globalStats ? cat.errors5xx : null
+        errors429: metricsAvailable ? cat.errors429 : null,
+        errors5xx: metricsAvailable ? cat.errors5xx : null
       };
     })
     .sort((left, right) => (right.errorCount ?? 0) - (left.errorCount ?? 0) || (right.executions ?? 0) - (left.executions ?? 0) || right.count - left.count);
 
   const telemetry = getApiTelemetry(organizationId);
   const hasSamples = telemetry.requestsPerMinute > 0;
-  const totalExecutions = globalStats?.count ?? null;
+  const totalExecutions = globalStats?.count ?? (metricsAvailable ? 0 : null);
   const globalErrorPercent =
     totalExecutions !== null && totalExecutions > 0
       ? Number(((totalErrors / totalExecutions) * 100).toFixed(1))
@@ -636,14 +652,17 @@ async function computeListDataActions(organizationId: string): Promise<{
     actions,
     summary: {
       executions: totalExecutions,
-      errorCount: globalStats ? totalErrors : null,
+      errorCount: globalStats ? totalErrors : metricsAvailable ? 0 : null,
       averageDurationSeconds:
         globalStats && globalStats.count > 0 ? toSeconds(globalStats.sum / globalStats.count) : null,
       percent95DurationSeconds: globalStats ? toSeconds(globalStats.p95) : null,
       percent99DurationSeconds: globalStats ? toSeconds(globalStats.p99) : null,
       errorPercent: globalErrorPercent,
       errors429: globalStats ? totalErrors429 : telemetry.errors429,
-      errors5xx: globalStats ? totalErrors5xx : telemetry.errors5xx
+      errors5xx: globalStats ? totalErrors5xx : telemetry.errors5xx,
+      metricsAvailable,
+      metricsForbidden,
+      metricsError
     },
     platformHealth: {
       region: auth.region,

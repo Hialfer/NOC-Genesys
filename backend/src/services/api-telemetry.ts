@@ -6,6 +6,7 @@
 interface OrgMetrics {
   windowStartedAt: number;
   requestsInWindow: number;
+  successfulRequestsInWindow: number;
   errors429InWindow: number;
   errors500InWindow: number;
   errors502InWindow: number;
@@ -29,6 +30,7 @@ function getOrInit(organizationId: string): OrgMetrics {
   const fresh: OrgMetrics = {
     windowStartedAt: now,
     requestsInWindow: 0,
+    successfulRequestsInWindow: 0,
     errors429InWindow: 0,
     errors500InWindow: 0,
     errors502InWindow: 0,
@@ -56,6 +58,9 @@ export function recordCall(
 ): void {
   const m = getOrInit(organizationId);
   m.requestsInWindow++;
+  if (!timedOut && statusCode >= 200 && statusCode < 300) {
+    m.successfulRequestsInWindow++;
+  }
   if (timedOut) m.timeoutsInWindow++;
   if (statusCode === 429) m.errors429InWindow++;
   else if (statusCode === 502) m.errors502InWindow++;
@@ -118,15 +123,9 @@ export function getSnapshot(organizationId: string): ApiTelemetrySnapshot {
 
   const errors5xx =
     m.errors500InWindow + m.errors502InWindow + m.errors503InWindow + m.errors504InWindow;
-  const totalErrors = m.errors429InWindow + errors5xx + m.timeoutsInWindow;
   const successPercent =
     m.requestsInWindow > 0
-      ? Number(
-          (
-            (Math.max(0, m.requestsInWindow - totalErrors) / m.requestsInWindow) *
-            100
-          ).toFixed(1)
-        )
+      ? Number(((m.successfulRequestsInWindow / m.requestsInWindow) * 100).toFixed(1))
       : null;
 
   return {

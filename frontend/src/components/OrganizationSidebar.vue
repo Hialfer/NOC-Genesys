@@ -4,7 +4,7 @@ import { Building2, ChevronRight, Search } from "@lucide/vue";
 import type { Organization, ServiceStatus } from "../types";
 import StatusBadge from "./StatusBadge.vue";
 
-defineProps<{
+const props = defineProps<{
   organizations: Organization[];
   filteredOrganizations: Organization[];
   selectedId: string;
@@ -13,6 +13,7 @@ defineProps<{
   regions: string[];
   loading: boolean;
   alertCounts?: Record<string, number>;
+  statusByOrganization: Record<string, ServiceStatus>;
 }>();
 
 const emit = defineEmits<{
@@ -36,9 +37,8 @@ function handleSlashShortcut(event: KeyboardEvent): void {
 onMounted(() => window.addEventListener("keydown", handleSlashShortcut));
 onUnmounted(() => window.removeEventListener("keydown", handleSlashShortcut));
 
-function organizationStatus(status?: string): ServiceStatus {
-  if (status === "Degradado" || status === "Crítico" || status === "Sin datos") return status;
-  return "Operativo";
+function organizationStatus(organizationId: string): ServiceStatus {
+  return props.statusByOrganization[organizationId] ?? "Sin datos";
 }
 </script>
 
@@ -86,7 +86,7 @@ function organizationStatus(status?: string): ServiceStatus {
         <span class="org-copy">
           <strong>{{ organization.nombre }}</strong>
           <small>{{ organization.region }} <span>·</span> {{ organization.ambiente }}</small>
-          <StatusBadge :status="organizationStatus(organization.estadoBase)" />
+          <StatusBadge :status="organizationStatus(organization.id)" />
           <span v-if="alertCounts?.[organization.id]" class="org-alert-count">{{ alertCounts[organization.id] }} alerta{{ alertCounts[organization.id] === 1 ? '' : 's' }}</span>
         </span>
         <ChevronRight class="org-chevron" :size="16" />

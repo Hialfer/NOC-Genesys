@@ -23,14 +23,17 @@ const activeAlertIds = computed(() => new Set(props.activeAlerts.map((alert) => 
   </div>
   <article class="panel table-panel full-panel">
     <div class="panel-heading"><div><span class="eyebrow">AUDITORÍA · 24H</span><h3>Cambios recientes</h3></div><Clock3 :size="18" /></div>
-    <div v-if="!snapshot.recentChanges.length" class="table-message">
-      No hay cambios críticos registrados en las últimas 24 horas o la auditoría no está configurada.
+    <div v-if="!snapshot.availability.recentChanges" class="table-message table-error">
+      {{ snapshot.recentChangesError ?? "No se pudo consultar la auditoría de Genesys Cloud." }}
+    </div>
+    <div v-else-if="!snapshot.recentChanges.length" class="table-message">
+      No hay cambios críticos registrados en las últimas 24 horas.
     </div>
     <div v-else class="data-table">
       <div class="table-head"><span>Categoría</span><span>Hora</span><span>Acción</span><span>Detalle</span></div>
       <div v-for="change in snapshot.recentChanges" :key="change.id" class="table-row">
         <strong>{{ change.category }}</strong>
-        <span class="monospace">{{ formatTimeShort(change.time) }}</span>
+        <span class="monospace">{{ change.time ? formatTimeShort(change.time) : "Sin datos" }}</span>
         <span>{{ change.action }}</span>
         <span>{{ change.detail }}</span>
       </div>

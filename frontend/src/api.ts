@@ -1,4 +1,5 @@
 import type {
+  AuditQueryResult,
   CertificateAuthority,
   ConversationDiagnosis,
   DataActionsData,
@@ -140,5 +141,19 @@ export async function diagnoseConversation(
     `/api/organizaciones/${encodeURIComponent(organizationId)}/diagnostico?conversationId=${encodeURIComponent(conversationId)}`,
     signal
   );
+  return result.data;
+}
+
+export async function fetchOrganizationAudit(
+  organizationId: string,
+  options?: { startDate?: string; endDate?: string; pageSize?: number },
+  signal?: AbortSignal
+): Promise<AuditQueryResult> {
+  const params = new URLSearchParams({ organizationId });
+  if (options?.startDate) params.set("startDate", options.startDate);
+  if (options?.endDate) params.set("endDate", options.endDate);
+  if (options?.pageSize) params.set("pageSize", String(options.pageSize));
+
+  const result = await request<{ data: AuditQueryResult }>(`/api/audit?${params.toString()}`, signal);
   return result.data;
 }

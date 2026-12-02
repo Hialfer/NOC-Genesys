@@ -367,6 +367,45 @@ export async function getMonitoringSnapshot(organizationId: string): Promise<Mon
       component: "Auditoría",
       message: recentChangesError ?? "No se pudieron consultar los cambios recientes de Genesys Cloud."
     });
+  } else if (recentChangesResult.status === "fulfilled") {
+    const criticalOAuthEvents = recentChangesResult.value.changes.filter(
+      (c) => c.securityFlag === "Crítica"
+    );
+    if (criticalOAuthEvents.length > 0) {
+      const sample = criticalOAuthEvents
+        .slice(0, 3)
+        .map((c) => {
+          const actor = c.actorName ? `${c.actorName}${c.actorId ? ` (${c.actorId})` : ""}` : "Desconocido";
+          const target = c.entityName ?? c.detail;
+          const ip = c.remoteIp ? ` desde IP ${c.remoteIp}` : "";
+          return `${c.category} ${c.action} en '${target}' por ${actor}${ip}`;
+        })
+        .join("; ");
+      alerts.push({
+        id: `${organizationId}-oauth-security-audit`,
+        severity: "Crítica",
+        time: criticalOAuthEvents[0]?.time ?? nowIso,
+        component: "Seguridad OAuth · Posible Hackeo",
+        message: `Se detectaron ${criticalOAuthEvents.length} cambio(s) crítico(s) en OAuth/privilegios en las últimas 24h: ${sample}. Revisar en la pestaña Auditoría.`
+      });
+    }
+
+    const warningSecEvents = recentChangesResult.value.changes.filter(
+      (c) => c.securityFlag === "Advertencia" && (c.category === "Seguridad / Roles" || c.category === "OAuth")
+    );
+    if (warningSecEvents.length > 0) {
+      const sampleWarn = warningSecEvents
+        .slice(0, 2)
+        .map((c) => `${c.action} en ${c.entityName ?? c.detail}${c.remoteIp ? ` (${c.remoteIp})` : ""}`)
+        .join("; ");
+      alerts.push({
+        id: `${organizationId}-security-audit-warn`,
+        severity: "Advertencia",
+        time: warningSecEvents[0]?.time ?? nowIso,
+        component: "Auditoría de Seguridad",
+        message: `${warningSecEvents.length} evento(s) relevante(s) de seguridad/roles en las últimas 24h: ${sampleWarn}.`
+      });
+    }
   }
 
   if (certificatesResult.status === "fulfilled") {

@@ -454,14 +454,62 @@ export interface MonitoringSnapshot {
     component: string;
     message: string;
   }>;
-  recentChanges: Array<{
-    id: string;
-    time: string | null;
-    category: "Architect" | "Call Route" | "Data Table" | "Trunk" | "Edge" | "OAuth" | "Otro";
-    action: string;
-    detail: string;
-  }>;
+  recentChanges: RecentChange[];
   recentChangesError: string | null;
+}
+
+export type AuditCategory =
+  | "OAuth"
+  | "Seguridad / Roles"
+  | "Architect"
+  | "Call Route"
+  | "Data Table"
+  | "Trunk"
+  | "Edge"
+  | "Integraciones"
+  | "Directorio"
+  | "Contact Center"
+  | "Otro";
+
+export interface AuditPropertyChange {
+  property: string;
+  oldValues: string[];
+  newValues: string[];
+}
+
+export interface RecentChange {
+  id: string;
+  time: string | null;
+  category: AuditCategory;
+  serviceName: string | null;
+  entityType: string | null;
+  action: string;
+  detail: string;
+  actorName: string | null;
+  actorId: string | null;
+  actorEmail: string | null;
+  actorType: "user" | "oauth_client" | "system";
+  clientName: string | null;
+  clientId: string | null;
+  entityName: string | null;
+  entityId: string | null;
+  remoteIp: string | null;
+  status: string | null;
+  securityFlag: "Crítica" | "Advertencia" | "Normal";
+  securityReason: string | null;
+  changesSummary: string | null;
+  propertyChanges: AuditPropertyChange[];
+}
+
+export interface AuditQueryResult {
+  available: boolean;
+  startDate: string;
+  endDate: string;
+  total: number;
+  criticalSecurityCount: number;
+  warningSecurityCount: number;
+  changes: RecentChange[];
+  error: string | null;
 }
 
 export type FlowContainmentMode = "flow_outcomes" | "disconnect_vs_exit";

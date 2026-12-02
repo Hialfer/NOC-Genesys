@@ -4,6 +4,7 @@ import { listCertificateAuthorities } from "../services/genesys-certificate-serv
 import { listDataActions } from "../services/genesys-data-actions-service.js";
 import { getFlowContainment } from "../services/genesys-flow-containment-service.js";
 import { listGenesysTrunksWithSrtp } from "../services/genesys-trunk-service.js";
+import { queryAuditLogs } from "../services/genesys-audit-service.js";
 import { getMonitoringSnapshot } from "../services/monitoring-service.js";
 import { diagnoseConversation, getRunbooks } from "../services/noc-support-service.js";
 import { listOrganizations } from "../services/organization-service.js";
@@ -125,6 +126,28 @@ export async function diagnoseOrganizationConversation(
       throw new AppError("Se requiere conversationId.", 400, "CONVERSATION_ID_REQUIRED");
     }
     res.json({ data: await diagnoseConversation(organizationId, conversationId.trim()) });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function getOrganizationAudit(
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  try {
+    const organizationId = req.query.organizationId;
+    if (typeof organizationId !== "string" || !organizationId.trim()) {
+      throw new AppError("Se requiere organizationId.", 400, "ORGANIZATION_ID_REQUIRED");
+    }
+    const startDate = typeof req.query.startDate === "string" && req.query.startDate.trim()
+      ? req.query.startDate.trim()
+      : undefined;
+    const endDate = typeof req.query.endDate === "string" && req.query.endDate.trim()
+      ? req.query.endDate.trim()
+      : undefined;
+    res.json({ data: await queryAuditLogs(organizationId, { startDate, endDate }) });
   } catch (error) {
     next(error);
   }

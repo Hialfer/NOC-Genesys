@@ -6,6 +6,7 @@ import {
   getCertificates,
   getDataActions,
   getFlowContainmentController,
+  getOrganizationAudit,
   getOrganizationRunbooks,
   diagnoseOrganizationConversation,
   getTrunksSrtpCiphers
@@ -24,5 +25,6 @@ apiRouter.get("/trunks/:trunkId/srtp-ciphers", getTrunksSrtpCiphers);
 apiRouter.get("/certificates", getCertificates);
 apiRouter.get("/data-actions", getDataActions);
 apiRouter.get("/flow-containment", getFlowContainmentController);
+apiRouter.get("/audit", getOrganizationAudit);
 apiRouter.get("/organizaciones/:id/runbooks", getOrganizationRunbooks);
 apiRouter.get("/organizaciones/:id/diagnostico", diagnoseOrganizationConversation);

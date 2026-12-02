@@ -115,7 +115,7 @@
     <div class="eyebrow">GUÍA DE OPERACIÓN Y REFERENCIA DE KPIS</div>
     <h1>Manual de Usuario — NOC Multi-Organización</h1>
     <p class="subtitle">Centro de monitoreo operativo en tiempo real para múltiples organizaciones de Genesys Cloud.</p>
-    <div class="meta"><strong>Última actualización:</strong> 2026-11-29 · <strong>Versión:</strong> 1.1 (incluye Diagrama de Flujo SIP real y Resumen de Integraciones)</div>
+    <div class="meta"><strong>Última actualización:</strong> 2026-12-02 · <strong>Versión:</strong> 1.2 (incluye pestaña dedicada de Auditoría con filtro fecha/hora, identidades reales y alertas de seguridad OAuth)</div>
   </div>
 
   <h2>1. ¿Qué es este aplicativo?</h2>
@@ -347,9 +347,18 @@
 
   <h2>12. Pestaña: Alertas</h2>
   <ul>
-    <li><strong>Cambios recientes (Auditoría 24 h):</strong> Registra modificaciones críticas de las últimas 24 horas en Architect, Call Routes, Data Tables, Trunks, Edges y OAuth.</li>
-    <li><strong>Alertas e incidentes:</strong> Consolida alertas automáticas de OAuth, rate limits, certificados próximos a vencer, permisos faltantes, saturación de troncales/colas, Edges caídos, llamadas abandonadas y Data Actions con fallos.</li>
+    <li><strong>Alertas de seguridad OAuth (Posible Hackeo):</strong> Cuando la auditoría detecta cambios críticos en clientes OAuth (creación/eliminación, rotación de secretos, cambios de roles/scopes o URIs de redirección) o escalación de privilegios, se genera automáticamente una alerta <span class="badge crit">Crítica</span> con botón directo <strong>Ver detalle en Auditoría</strong>.</li>
+    <li><strong>Alertas e incidentes operativos:</strong> Consolida alertas automáticas de OAuth, rate limits, certificados próximos a vencer, permisos faltantes, saturación de troncales/colas, Edges caídos, llamadas abandonadas y Data Actions con fallos.</li>
     <li><strong>Botón "Revisar":</strong> Permite marcar una alerta como atendida localmente (se limpia el contador visual mientras siga activa o hasta que se resuelva).</li>
+  </ul>
+
+  <h2>13. Pestaña: Auditoría</h2>
+  <p>Sección dedicada a la trazabilidad completa de cambios en Genesys Cloud (separada de Alertas), con resolución de identidades reales y detección temprana de incidentes de seguridad.</p>
+  <ul>
+    <li><strong>Filtro por fecha y hora:</strong> Permite seleccionar fecha y hora exactas (<strong>Desde</strong> / <strong>Hasta</strong>) o usar rangos rápidos (<code>Última 1 h</code>, <code>6 horas</code>, <code>24 horas</code>, <code>7 días</code>).</li>
+    <li><strong>Nombres e IDs reales:</strong> Identifica quién ejecutó cada cambio (nombre completo, correo, ID de usuario, cliente OAuth ejecutor e IP de origen) y qué recurso fue afectado (nombre real e ID del flujo, cliente OAuth, rol, usuario, Data Table, Edge o troncal), con botón rápido para copiar IDs.</li>
+    <li><strong>Detalle de propiedades modificadas:</strong> Muestra el resumen del cambio y los valores anteriores y nuevos (<code>valor anterior → valor nuevo</code>) de cada propiedad editada.</li>
+    <li><strong>Banner y filtro de riesgo OAuth / Seguridad:</strong> Resalta arriba eventos críticos o advertencias (como cambios importantes en OAuth, modificación de roles/permisos o múltiples fallos de autenticación desde una IP) e incluye un filtro dedicado y exportación a <strong>CSV</strong>.</li>
   </ul>
 
 </body>

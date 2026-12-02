@@ -1,3 +1,5 @@
+import type { RecentChange } from "../services/genesys-audit-service.js";
+
 export type ServiceStatus = "Operativo" | "Degradado" | "Crítico" | "Sin datos";
 
 export interface MonitoringSnapshot {
@@ -116,12 +118,6 @@ export interface MonitoringSnapshot {
     component: string;
     message: string;
   }>;
-  recentChanges: Array<{
-    id: string;
-    time: string | null;
-    category: "Architect" | "Call Route" | "Data Table" | "Trunk" | "Edge" | "OAuth" | "Otro";
-    action: string;
-    detail: string;
-  }>;
+  recentChanges: RecentChange[];
   recentChangesError: string | null;
 }

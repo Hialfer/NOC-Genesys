@@ -1,14 +1,16 @@
 <script setup lang="ts">
 import { computed, onUnmounted, ref, watch } from "vue";
-import { Activity, AlertTriangle, BookOpen, Bot, Radio, Search, Server, ShieldCheck, Signal } from "@lucide/vue";
+import { Activity, AlertTriangle, BookOpen, Bot, ClipboardList, Radio, Search, Server, ShieldCheck, Signal } from "@lucide/vue";
 import {
   diagnoseConversation,
   fetchCertificateAuthorities,
   fetchDataActions,
   fetchFlowContainment,
+  fetchOrganizationAudit,
   fetchRunbooks
 } from "../api";
 import type {
+  AuditQueryResult,
   CertificateAuthority,
   ConversationDiagnosis,
   DataActionsData,
@@ -20,6 +22,7 @@ import type {
 import { formatTimeSeconds } from "../utils/formatters";
 import StatusBadge from "./StatusBadge.vue";
 import AlertsTab from "./tabs/AlertsTab.vue";
+import AuditTab from "./tabs/AuditTab.vue";
 import CertificatesTab from "./tabs/CertificatesTab.vue";
 import DiagnosisTab from "./tabs/DiagnosisTab.vue";
 import FlowContainmentTab from "./tabs/FlowContainmentTab.vue";
@@ -47,7 +50,8 @@ const tabs = [
   "Certificados",
   "Diagnóstico",
   "Runbooks",
-  "Alertas"
+  "Alertas",
+  "Auditoría"
 ];
 
 const certificates = ref<CertificateAuthority[]>([]);
@@ -70,6 +74,16 @@ const dataActionsError = ref("");
 const flowContainment = ref<FlowContainmentSummary | null>(null);
 const flowContainmentLoading = ref(false);
 const flowContainmentError = ref("");
+
+const auditData = ref<AuditQueryResult | null>(null);
+const auditLoading = ref(false);
+const auditError = ref("");
+const auditRange = ref<{ startDate: string; endDate: string } | null>(null);
+
+const auditCriticalCount = computed(() => {
+  if (auditData.value) return auditData.value.criticalSecurityCount;
+  return props.snapshot?.recentChanges.filter((item) => item.securityFlag === "Crítica").length ?? 0;
+});
 
 let tabController: AbortController | null = null;
 let diagnosisController: AbortController | null = null;
@@ -140,7 +154,25 @@ async function loadTabData(organizationId: string, tab: string): Promise<void> {
     } finally {
       if (tabController === controller) runbooksLoading.value = false;
     }
+  } else if (tab === "Auditoría") {
+    auditLoading.value = true;
+    auditError.value = "";
+    try {
+      const result = await fetchOrganizationAudit(organizationId, auditRange.value ?? undefined, signal);
+      if (!signal.aborted) auditData.value = result;
+    } catch (error) {
+      if (isAbortError(error)) return;
+      auditError.value = error instanceof Error ? error.message : "No se pudo consultar la auditoría.";
+    } finally {
+      if (tabController === controller) auditLoading.value = false;
+    }
   }
+}
+
+async function applyAuditFilter(range: { startDate: string; endDate: string }): Promise<void> {
+  auditRange.value = range;
+  if (!props.organization.id) return;
+  await loadTabData(props.organization.id, "Auditoría");
 }
 
 async function runDiagnosis(): Promise<void> {
@@ -183,6 +215,9 @@ watch(
     diagnosisError.value = "";
     flowContainment.value = null;
     flowContainmentError.value = "";
+    auditData.value = null;
+    auditError.value = "";
+    auditRange.value = null;
   }
 );
 
@@ -226,9 +261,10 @@ onUnmounted(() => {
 
     <nav class="tabs" aria-label="Secciones de monitoreo">
       <button v-for="(tab, index) in tabs" :key="tab" :class="{ active: activeTab === tab }" @click="activeTab = tab">
-        <component :is="[Activity, Radio, Bot, Server, ShieldCheck, Search, BookOpen, AlertTriangle][index]" :size="16" />
+        <component :is="[Activity, Radio, Bot, Server, ShieldCheck, Search, BookOpen, AlertTriangle, ClipboardList][index]" :size="16" />
         {{ tab }}
         <span v-if="tab === 'Alertas' && activeAlerts.length" class="tab-count">{{ activeAlerts.length }}</span>
+        <span v-if="tab === 'Auditoría' && auditCriticalCount > 0" class="tab-count tab-count-crit">{{ auditCriticalCount }}</span>
       </button>
     </nav>
 
@@ -281,11 +317,21 @@ onUnmounted(() => {
       :loading="runbooksLoading"
       :error="runbooksError"
     />
+    <AuditTab
+      v-else-if="activeTab === 'Auditoría'"
+      :audit="auditData"
+      :fallback-changes="snapshot.recentChanges"
+      :fallback-error="snapshot.recentChangesError"
+      :loading="auditLoading"
+      :error="auditError"
+      @filter="applyAuditFilter"
+    />
     <AlertsTab
       v-else
       :snapshot="snapshot"
       :active-alerts="activeAlerts"
       @acknowledge="emit('acknowledge', $event)"
+      @open-audit="activeTab = 'Auditoría'"
     />
   </section>
 </template>

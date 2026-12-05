@@ -18,6 +18,10 @@ export interface SrtpCipherTrunk {
   maxConcurrentCalls: number | null;
   qosMismatchCount: number | null;
   sipServers: string[];
+  aclAllowIps: string[];
+  inboundTerminationUri: string | null;
+  siteId: string | null;
+  siteName: string | null;
   transport: string | null;
   maxCallRate: string | null;
   terminationFqdn: string | null;
@@ -41,10 +45,19 @@ function extractStringProp(properties: Record<string, unknown> | undefined, cand
   return typeof raw === "string" && raw.trim() ? raw.trim() : null;
 }
 
-function extractTrunkMetadata(properties: Record<string, unknown> | undefined) {
+function extractTrunkMetadata(
+  properties: Record<string, unknown> | undefined,
+  siteRecord?: Record<string, unknown>
+) {
   const sipServers = normalizeCipherList(
     extractPropValue(properties, ["trunk_transport_serverProxyList"])
   );
+  const aclAllowIps = normalizeCipherList(
+    extractPropValue(properties, ["trunk_access_acl_allowList"])
+  );
+  const inboundTerminationUri = extractStringProp(properties, ["trunk_sip_termination_uri"]);
+  const siteId = typeof siteRecord?.id === "string" ? siteRecord.id : null;
+  const siteName = typeof siteRecord?.name === "string" ? siteRecord.name : null;
   const protocol = extractStringProp(properties, ["trunk_protocol"]);
   const variant = extractStringProp(properties, ["trunk_transport_protocolVariant"]);
   const transport =
@@ -56,7 +69,17 @@ function extractTrunkMetadata(properties: Record<string, unknown> | undefined) {
   const preferredCodecs = normalizeCipherList(
     extractPropValue(properties, ["trunk_media_codec"])
   );
-  return { sipServers, transport, maxCallRate, terminationFqdn, preferredCodecs };
+  return {
+    sipServers,
+    aclAllowIps,
+    inboundTerminationUri,
+    siteId,
+    siteName,
+    transport,
+    maxCallRate,
+    terminationFqdn,
+    preferredCodecs
+  };
 }
 
 function extractMaxConcurrentCalls(properties: Record<string, unknown> | undefined): number | null {
@@ -254,7 +277,7 @@ function mapTrunkBaseFallback(base: Record<string, unknown>): SrtpCipherTrunk {
     outboundCalls: null,
     maxConcurrentCalls: extractMaxConcurrentCalls(properties),
     qosMismatchCount: null,
-    ...extractTrunkMetadata(properties)
+    ...extractTrunkMetadata(properties, base.site as Record<string, unknown> | undefined)
   };
 }
 
@@ -380,7 +403,11 @@ export async function listGenesysTrunksWithSrtp(
       outboundCalls: metrics?.outboundCalls ?? null,
       maxConcurrentCalls: extractMaxConcurrentCalls(properties),
       qosMismatchCount: metrics?.qosMismatchCount ?? null,
-      ...extractTrunkMetadata(properties)
+      ...extractTrunkMetadata(
+        properties,
+        (trunk.site as Record<string, unknown> | undefined) ??
+          (baseRecord?.site as Record<string, unknown> | undefined)
+      )
     };
   });
 

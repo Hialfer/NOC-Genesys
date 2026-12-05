@@ -8,7 +8,7 @@ import { getRealAnalytics, getRealEdges, getRealPresence } from "./genesys-monit
 import { listGenesysTrunksWithSrtp } from "./genesys-trunk-service.js";
 import { getOrganizationById } from "./organization-service.js";
 
-const SNAPSHOT_TTL_MS = 8_000;
+const SNAPSHOT_TTL_MS = 4_000;
 const snapshotCache = new Map<string, { expiresAt: number; snapshot: MonitoringSnapshot }>();
 const inFlightSnapshots = new Map<string, Promise<MonitoringSnapshot>>();
 

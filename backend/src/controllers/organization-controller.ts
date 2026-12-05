@@ -38,7 +38,8 @@ export async function getOrganizationMonitoring(req: Request, res: Response, nex
     if (typeof id !== "string" || !id.trim()) {
       throw new AppError("El identificador de organización es inválido.", 400, "INVALID_ORGANIZATION_ID");
     }
-    const snapshot = await getMonitoringSnapshot(id);
+    const force = req.query.force === "1";
+    const snapshot = await getMonitoringSnapshot(id, { force });
     res.json({ data: snapshot });
   } catch (error) {
     next(error);

@@ -26,6 +26,7 @@ const {
   errorMessage,
   activeAlerts,
   refreshTick,
+  lastRefreshForced,
   globalView,
   wallboardCards,
   loadOrganizations,
@@ -161,7 +162,7 @@ const sidebarStatuses = computed(() => {
             class="icon-button refresh-button"
             title="Actualizar ahora"
             :disabled="globalView ? isLoadingWallboard : isLoadingSnapshot || !selectedOrganizationId"
-            @click="globalView ? loadWallboard(true) : loadSnapshot()"
+            @click="globalView ? loadWallboard(true) : loadSnapshot(true)"
           >
             <RefreshCw :size="16" />
           </button>
@@ -205,7 +206,7 @@ const sidebarStatuses = computed(() => {
         </template>
         <button
           v-else
-          @click="globalView ? loadWallboard(true) : selectedOrganizationId ? loadSnapshot() : loadOrganizations()"
+          @click="globalView ? loadWallboard(true) : selectedOrganizationId ? loadSnapshot(true) : loadOrganizations()"
           aria-label="Reintentar"
         >
           Reintentar
@@ -243,8 +244,10 @@ const sidebarStatuses = computed(() => {
         :active-alerts="activeAlerts"
         :loading="isLoadingSnapshot"
         :refresh-tick="refreshTick"
+        :last-refresh-forced="lastRefreshForced"
         :open-alerts-tick="openAlertsTick"
         @acknowledge="acknowledgeAlert"
+        @refresh-now="loadSnapshot(true)"
       />
       <div v-else class="welcome-state">
         <div class="welcome-grid"></div>

@@ -64,10 +64,11 @@ export async function fetchWallboard(force = false, signal?: AbortSignal): Promi
 
 export async function fetchMonitoring(
   organizationId: string,
+  force = false,
   signal?: AbortSignal
 ): Promise<MonitoringSnapshot> {
   const result = await request<{ data: MonitoringSnapshot }>(
-    `/api/organizaciones/${encodeURIComponent(organizationId)}/monitoreo`,
+    `/api/organizaciones/${encodeURIComponent(organizationId)}/monitoreo${force ? "?force=1" : ""}`,
     signal
   );
   return result.data;

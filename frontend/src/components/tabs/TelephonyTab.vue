@@ -40,10 +40,25 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   changeWindow: [hours: number];
+  refreshNow: [];
   inspectConversation: [conversationId: string];
 }>();
 
 const srtpSearch = ref("");
+
+const liveTrunkById = computed(() => {
+  const map = new Map<string, TelephonyDiagnosticsResult["trunkTraffic"][number]>();
+  for (const tt of props.diagnostics?.trunkTraffic ?? []) {
+    map.set(tt.trunkId, tt);
+  }
+  return map;
+});
+
+function methodBadgeClass(method: string): string {
+  if (method === "Traza SIP (Exacta)" || method === "Métricas Edge") return "method-exact";
+  if (method === "Plan de Numeración" || method === "Ruta Saliente") return "method-route";
+  return "method-muted";
+}
 
 const externalTrunks = computed(() =>
   props.snapshot.telephony.sipTrunks.filter((trunk) => trunk.trunkType === "EXTERNAL")
@@ -182,7 +197,11 @@ function legSummaryCards(leg: LegMediaSummary) {
 <template>
   <div class="section-title">
     <div><span class="eyebrow">SIP · EDGES · WEBRTC · AISLAMIENTO SIN FIREWALL</span><h2>Telefonía y red</h2></div>
-    <div class="tel-window-controls" aria-label="Ventana de análisis VoIP">
+    <div class="tel-window-controls" aria-label="Control de tiempo real y ventana VoIP">
+      <span class="tel-live-pill">
+        <span class="live-pulse"></span>
+        EN VIVO · {{ formatTimeSeconds(diagnostics?.generatedAt ?? snapshot.generatedAt) }}
+      </span>
       <span class="tel-window-label">Ventana RTP/SIP:</span>
       <button
         v-for="hrs in [1, 2, 6]"
@@ -195,7 +214,16 @@ function legSummaryCards(leg: LegMediaSummary) {
       >
         {{ hrs }} h
       </button>
-      <RefreshCw v-if="loading" :size="15" class="tel-spin" />
+      <button
+        type="button"
+        class="tel-refresh-btn"
+        :disabled="loading"
+        title="Actualizar telefonía en tiempo real ahora"
+        @click="emit('refreshNow')"
+      >
+        <RefreshCw :size="14" :class="{ 'tel-spin': loading }" />
+        <span>Actualizar</span>
+      </button>
     </div>
   </div>
 
@@ -317,6 +345,111 @@ function legSummaryCards(leg: LegMediaSummary) {
     <strong>{{ snapshot.availability.realTimeSampleTruncated ? 'Conteo incompleto de llamadas activas:' : 'No se pudieron consultar las llamadas activas:' }}</strong>
     {{ snapshot.summary.realTimeCallsError }}
   </div>
+
+  <!-- Real-Time & Window Trunk Traffic Distribution -->
+  <article
+    v-if="diagnostics && diagnostics.available && diagnostics.trunkTraffic.length"
+    class="panel table-panel full-panel tel-trunk-traffic-panel"
+  >
+    <div class="panel-heading">
+      <div>
+        <span class="eyebrow">
+          TIEMPO REAL ({{ diagnostics.activeVoiceTotal }} ACTIVAS AHORA) · ACUMULADO {{ diagnostics.windowHours }} H
+        </span>
+        <h3>Tráfico por Troncal SIP (En Vivo y Últimas {{ diagnostics.windowHours }} h)</h3>
+      </div>
+      <div class="tel-live-header-right">
+        <span class="tel-live-summary-chip" :class="{ 'has-active': diagnostics.activeVoiceTotal > 0 }">
+          <span v-if="diagnostics.activeVoiceTotal > 0" class="live-pulse"></span>
+          {{ diagnostics.activeVoiceInbound }}↙ · {{ diagnostics.activeVoiceOutbound }}↗ ({{ diagnostics.activeVoiceTotal }} en curso)
+        </span>
+        <Radio :size="18" />
+      </div>
+    </div>
+    <div class="data-table tel-trunk-traffic-table">
+      <div class="table-head">
+        <span>Troncal / Sitio / SBC</span>
+        <span>Activas ahora (En vivo)</span>
+        <span>Acumulado ({{ diagnostics.windowHours }} h)</span>
+        <span>Calidad RTP en troncal</span>
+        <span>Atribución y DNIS</span>
+      </div>
+      <div
+        v-for="tt in diagnostics.trunkTraffic"
+        :key="tt.trunkId"
+        class="table-row"
+        :class="{
+          'tel-trunk-zero': tt.activeTotal === 0 && tt.totalCalls === 0,
+          'tel-trunk-live-row': tt.activeTotal > 0
+        }"
+      >
+        <div>
+          <strong>{{ tt.trunkName }}</strong>
+          <span class="trunk-state">
+            {{ tt.siteName ? `Site: ${tt.siteName}` : "BYOC Cloud" }}
+            {{ tt.sbcDisplay ? ` · SBC ${tt.sbcDisplay}` : "" }}
+          </span>
+        </div>
+        <div class="tel-tt-live">
+          <div class="tel-tt-live-row">
+            <span class="tel-live-count-pill" :class="{ active: tt.activeTotal > 0 }">
+              {{ tt.activeTotal }} {{ tt.activeTotal === 1 ? "activa" : "activas" }}
+            </span>
+            <span class="tel-tt-dir"><PhoneIncoming :size="13" /> {{ tt.activeInbound }}</span>
+            <span class="tel-tt-dir"><PhoneOutgoing :size="13" /> {{ tt.activeOutbound }}</span>
+          </div>
+          <div v-if="tt.maxConcurrentCalls" class="tel-tt-cap">
+            <div class="trunk-ch-bar-track">
+              <span
+                class="trunk-ch-bar-fill"
+                :class="satBarClass(tt.activeSaturationPercent)"
+                :style="{ width: `${Math.min(100, tt.activeSaturationPercent ?? 0)}%` }"
+              />
+            </div>
+            <span class="monospace">{{ tt.activeTotal }}/{{ tt.maxConcurrentCalls }} ch ({{ tt.activeSaturationPercent ?? 0 }}%)</span>
+          </div>
+        </div>
+        <div class="tel-tt-window">
+          <div class="tel-tt-counts">
+            <span class="tel-tt-dir"><PhoneIncoming :size="13" /> {{ tt.inboundCalls }}</span>
+            <span class="tel-tt-dir"><PhoneOutgoing :size="13" /> {{ tt.outboundCalls }}</span>
+            <strong>Total: {{ tt.totalCalls }}</strong>
+          </div>
+          <div class="tel-tt-share">
+            <div class="trunk-ch-bar-track">
+              <span
+                class="trunk-ch-bar-fill bar-ok"
+                :style="{ width: `${tt.sharePercent ?? 0}%` }"
+              />
+            </div>
+            <span class="monospace">{{ tt.sharePercent !== null ? `${tt.sharePercent}%` : "0%" }}</span>
+          </div>
+        </div>
+        <div class="tel-edge-metrics">
+          <template v-if="tt.totalCalls > 0">
+            MOS <strong :class="mosToneClass(tt.mosAvg)">{{ tt.mosAvg ?? "—" }}</strong> ·
+            Loss <strong :class="lossToneClass(tt.packetLossPercent)">{{ tt.packetLossPercent ?? "—" }}%</strong> ·
+            Cortes ≤10s <strong>{{ tt.shortDropsCount }}</strong>
+          </template>
+          <span v-else-if="tt.activeTotal > 0" class="tel-live-evaluating">En curso (RTP al cierre)</span>
+          <span v-else class="cipher-empty">Sin llamadas en ventana</span>
+        </div>
+        <div>
+          <div class="tel-trunk-tags">
+            <span class="tel-method-badge" :class="methodBadgeClass(tt.attributionMethod)">
+              {{ tt.attributionMethod }}
+            </span>
+          </div>
+          <div v-if="tt.activeTopDnis.length" class="tel-dnis-list">
+            <span v-for="d in tt.activeTopDnis" :key="`act-${d}`" class="tel-dnis-chip dnis-live">En vivo: {{ d }}</span>
+          </div>
+          <div v-if="tt.topDnis.length" class="tel-dnis-list">
+            <span v-for="d in tt.topDnis" :key="`win-${d}`" class="tel-dnis-chip">{{ d }}</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </article>
 
   <!-- RTP / WebRTC Leg Comparison + Signaling Health -->
   <div v-if="diagnostics && diagnostics.available" class="tel-media-grid">
@@ -512,24 +645,34 @@ function legSummaryCards(leg: LegMediaSummary) {
         </div>
       </div>
       <div v-else class="data-table byoc-trunk-table">
-        <div class="table-head"><span>Troncal</span><span>SBC / Proxy</span><span>Transporte</span><span>Límite tasa</span><span>Códecs / QoS</span><span>Estado</span></div>
+        <div class="table-head"><span>Troncal</span><span>Activas ahora</span><span>SBC / Proxy</span><span>Transporte</span><span>Límite / Códecs</span><span>Estado</span></div>
         <div v-for="trunk in externalTrunks" :key="trunk.trunkId || trunk.name" class="table-row">
           <div>
             <strong>{{ trunk.trunkBaseName || trunk.name }}</strong>
             <span class="trunk-state">{{ trunk.terminationFqdn ?? "BYOC Cloud" }}</span>
           </div>
+          <div class="tel-byoc-live-cell">
+            <template v-if="trunk.trunkId && liveTrunkById.get(trunk.trunkId)">
+              <span class="tel-live-count-pill" :class="{ active: (liveTrunkById.get(trunk.trunkId)?.activeTotal ?? 0) > 0 }">
+                {{ liveTrunkById.get(trunk.trunkId)?.activeTotal ?? 0 }}
+              </span>
+              <span class="trunk-state">
+                {{ liveTrunkById.get(trunk.trunkId)?.activeInbound ?? 0 }}↙ / {{ liveTrunkById.get(trunk.trunkId)?.activeOutbound ?? 0 }}↗
+              </span>
+            </template>
+            <span v-else class="cipher-empty">—</span>
+          </div>
           <span class="monospace">{{ trunk.sipServers?.length ? trunk.sipServers.join(", ") : "—" }}</span>
           <span><span v-if="trunk.transport" class="cipher-chip">{{ trunk.transport }}</span><span v-else class="cipher-empty">—</span></span>
-          <span class="monospace">{{ trunk.maxCallRate ?? (trunk.maxConcurrentCalls ? `${trunk.maxConcurrentCalls} ch` : "Sin límite") }}</span>
           <div class="cipher-list">
+            <span class="monospace">{{ trunk.maxCallRate ?? (trunk.maxConcurrentCalls ? `${trunk.maxConcurrentCalls} ch` : "Sin límite") }}</span>
             <span v-for="codec in (trunk.preferredCodecs ?? [])" :key="codec" class="cipher-chip">{{ codec.replace(/^audio\//, "") }}</span>
             <span v-if="(trunk.qosMismatchCount ?? 0) > 0" class="tel-qos-pill">QoS: {{ trunk.qosMismatchCount }}</span>
-            <span v-if="!(trunk.preferredCodecs?.length) && !(trunk.qosMismatchCount ?? 0)" class="cipher-empty">—</span>
           </div>
           <StatusBadge :status="trunk.status" />
         </div>
         <div class="table-message">
-          Organización BYOC Cloud sin instancias Edge dedicadas: el total de llamadas activas ({{ snapshot.summary.inboundRealTimeCalls ?? "—" }} entrantes / {{ snapshot.summary.outboundRealTimeCalls ?? "—" }} salientes) se muestra en las tarjetas superiores.
+          Organización BYOC Cloud sin Edges dedicados: el conteo en vivo por troncal ({{ snapshot.summary.inboundRealTimeCalls ?? "—" }} entr. / {{ snapshot.summary.outboundRealTimeCalls ?? "—" }} sal.) se calcula vía Traza SIP, Plan de Numeración y Rutas Salientes.
         </div>
       </div>
     </article>
@@ -543,7 +686,7 @@ function legSummaryCards(leg: LegMediaSummary) {
         {{ snapshot.telephony.dataSource === "Sin permisos" ? "Sin permisos OAuth para consultar Edges." : "No hay Edges o Sites registrados." }}
       </div>
       <div v-else class="data-table tel-edges-table">
-        <div class="table-head"><span>Edge / Site</span><span>Ubicación</span><span>Medios RTP (ventana)</span><span>Estado</span></div>
+        <div class="table-head"><span>Edge / Site</span><span>Ubicación</span><span>En vivo y Medios RTP</span><span>Estado</span></div>
         <div v-for="(edge, index) in snapshot.telephony.edges" :key="`${edge.id ?? edge.name}-${index}`" class="table-row">
           <div>
             <strong>{{ edge.name }}</strong>
@@ -556,13 +699,25 @@ function legSummaryCards(leg: LegMediaSummary) {
           <span><Globe :size="13" style="vertical-align: text-bottom; margin-right: 4px;" />{{ edge.region }}</span>
           <div>
             <template v-if="edgeHealthByName.get(edge.name) || (edge.id && edgeHealthByName.get(edge.id))">
-              <span class="tel-edge-metrics">
+              <div class="tel-edge-metrics">
+                <span
+                  v-if="((edgeHealthByName.get(edge.name) ?? edgeHealthByName.get(edge.id!))?.activeSessions ?? 0) > 0"
+                  class="tel-live-count-pill active"
+                  style="margin-right: 6px;"
+                >
+                  {{ (edgeHealthByName.get(edge.name) ?? edgeHealthByName.get(edge.id!))?.activeSessions }} activas
+                </span>
+                <strong>{{ (edgeHealthByName.get(edge.name) ?? edgeHealthByName.get(edge.id!))?.sessions }} llam.</strong> ·
                 MOS <strong>{{ (edgeHealthByName.get(edge.name) ?? edgeHealthByName.get(edge.id!))?.mosAvg ?? "—" }}</strong> ·
-                Loss <strong>{{ (edgeHealthByName.get(edge.name) ?? edgeHealthByName.get(edge.id!))?.packetLossPercent ?? "—" }}%</strong> ·
-                TF <strong>{{ (edgeHealthByName.get(edge.name) ?? edgeHealthByName.get(edge.id!))?.transportFailures ?? 0 }}</strong>
-              </span>
+                Loss <strong>{{ (edgeHealthByName.get(edge.name) ?? edgeHealthByName.get(edge.id!))?.packetLossPercent ?? "—" }}%</strong>
+                <template v-if="edge.architecture !== 'BYOC Cloud Site'">
+                  · TF <strong>{{ (edgeHealthByName.get(edge.name) ?? edgeHealthByName.get(edge.id!))?.transportFailures ?? 0 }}</strong>
+                </template>
+              </div>
             </template>
-            <span v-else class="cipher-empty">Sin tráfico reciente en Edge</span>
+            <span v-else class="cipher-empty">
+              {{ edge.architecture === "BYOC Cloud Site" ? "Cloud Media · Sin llamadas activas en este Site" : "Sin tráfico reciente en Edge" }}
+            </span>
           </div>
           <StatusBadge :status="edge.status" />
         </div>

@@ -59,12 +59,42 @@ export interface AffectedAgentTelemetry {
 export interface EdgeMediaHealth {
   edgeId: string;
   edgeName: string;
+  activeSessions: number;
   sessions: number;
   mosAvg: number | null;
   packetLossPercent: number | null;
   transportFailures: number;
   errorDisconnects: number;
   status: ServiceStatus;
+}
+
+export interface TrunkTrafficSummary {
+  trunkId: string;
+  trunkName: string;
+  siteName: string | null;
+  sbcDisplay: string | null;
+  activeInbound: number;
+  activeOutbound: number;
+  activeTotal: number;
+  maxConcurrentCalls: number | null;
+  activeSaturationPercent: number | null;
+  activeTopDnis: string[];
+  inboundCalls: number;
+  outboundCalls: number;
+  totalCalls: number;
+  sharePercent: number | null;
+  mosAvg: number | null;
+  packetLossPercent: number | null;
+  shortDropsCount: number;
+  transportFailures: number;
+  topDnis: string[];
+  attributionMethod:
+    | "Traza SIP (Exacta)"
+    | "Métricas Edge"
+    | "Plan de Numeración"
+    | "Ruta Saliente"
+    | "Única troncal"
+    | "Sin tráfico detectado";
 }
 
 export interface TelephonyIncidentSample {
@@ -110,6 +140,10 @@ export interface TelephonyDiagnosticsResult {
   forbidden: boolean;
   error: string | null;
   note: string;
+  activeVoiceTotal: number;
+  activeVoiceInbound: number;
+  activeVoiceOutbound: number;
+  activeVoiceTruncated: boolean;
   sampledConversations: number;
   totalHits: number | null;
   truncated: boolean;
@@ -118,6 +152,7 @@ export interface TelephonyDiagnosticsResult {
   signaling: SignalingSummary;
   affectedAgents: AffectedAgentTelemetry[];
   edgeMediaHealth: EdgeMediaHealth[];
+  trunkTraffic: TrunkTrafficSummary[];
   incidentSamples: TelephonyIncidentSample[];
   isolation: TelephonyIsolationResult;
 }
@@ -150,6 +185,9 @@ interface RawSession {
   mediaType?: string;
   edgeId?: string;
   direction?: string;
+  ani?: string;
+  dnis?: string;
+  sessionDnis?: string;
   mediaEndpointStats?: RawMediaStat[];
   segments?: RawSegment[];
 }
@@ -184,11 +222,236 @@ interface LegAccumulator {
   zeroRtpSessions: number;
 }
 
-const DIAG_TTL_MS = 15_000;
+const DIAG_TTL_MS = 4_000;
 const USER_DIR_TTL_MS = 5 * 60 * 1000;
+const OUTBOUND_ROUTES_TTL_MS = 3 * 60 * 1000;
+const SITE_PLANS_TTL_MS = 3 * 60 * 1000;
+const ROUTE_TRUNK_CACHE_TTL_MS = 2 * 60 * 1000;
+const SIPTRACE_FORBIDDEN_TTL_MS = 5 * 60 * 1000;
+
+interface CachedOutboundRoute {
+  enabled: boolean;
+  siteId: string | null;
+  classificationTypes: string[];
+  externalTrunkBaseIds: string[];
+}
+
+interface SiteNumberPlanContext {
+  siteId: string;
+  siteName: string;
+  countryPrefix: string | null;
+  callerIdDigits: string | null;
+  inboundExactNumbers: Set<string>;
+  inboundRanges: Array<{ start: string; end: string }>;
+  outboundPatterns: Array<{ regex: RegExp; classification: string }>;
+}
+
 const diagCache = new Map<string, { expiresAt: number; data: TelephonyDiagnosticsResult }>();
 const inFlightDiag = new Map<string, Promise<TelephonyDiagnosticsResult>>();
 const userDirCache = new Map<string, { expiresAt: number; names: Map<string, string> }>();
+const outboundRoutesCache = new Map<string, { expiresAt: number; routes: CachedOutboundRoute[] }>();
+const sitePlansCache = new Map<string, { expiresAt: number; sites: SiteNumberPlanContext[] }>();
+const routeTrunkCache = new Map<
+  string,
+  { expiresAt: number; trunkId: string; method: TrunkTrafficSummary["attributionMethod"] }
+>();
+const siptraceForbiddenUntil = new Map<string, number>();
+
+const COUNTRY_CALLING_CODES: Record<string, string> = {
+  CR: "506",
+  PA: "507",
+  MX: "52",
+  CO: "57",
+  PE: "51",
+  GT: "502",
+  HN: "504",
+  SV: "503",
+  NI: "505",
+  VE: "58",
+  AR: "54",
+  CL: "56",
+  EC: "593",
+  DO: "1",
+  PR: "1",
+  US: "1",
+  CA: "1",
+  ES: "34",
+  BR: "55"
+};
+
+function normalizeDigits(value: string | null | undefined): string {
+  if (!value) return "";
+  const cleaned = value
+    .trim()
+    .replace(/^tel:/i, "")
+    .replace(/^sip:/i, "")
+    .split("@")[0]
+    ?.split(";")[0] ?? "";
+  return cleaned.replace(/\D/g, "");
+}
+
+function inferCountryPrefixFromDigits(digits: string): string | null {
+  if (!digits) return null;
+  for (const code of ["506", "507", "502", "503", "504", "505", "593", "52", "57", "51", "58", "54", "56", "55", "34", "1"]) {
+    if (digits.startsWith(code) && digits.length >= code.length + 7) {
+      return code;
+    }
+  }
+  return null;
+}
+
+async function loadOutboundRoutesCached(
+  organizationId: string,
+  signal?: AbortSignal
+): Promise<CachedOutboundRoute[]> {
+  const cached = outboundRoutesCache.get(organizationId);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.routes;
+  }
+  const routes: CachedOutboundRoute[] = [];
+  try {
+    const res = await genesysRequest<{
+      entities?: Array<{
+        enabled?: boolean;
+        site?: { id?: string };
+        classificationTypes?: string[];
+        externalTrunkBases?: Array<{ id?: string }>;
+      }>;
+    }>(organizationId, "/api/v2/telephony/providers/edges/outboundroutes?pageSize=50", { signal });
+    for (const r of res.entities ?? []) {
+      routes.push({
+        enabled: r.enabled !== false,
+        siteId: typeof r.site?.id === "string" ? r.site.id : null,
+        classificationTypes: (r.classificationTypes ?? []).filter((c): c is string => typeof c === "string" && c.length > 0),
+        externalTrunkBaseIds: (r.externalTrunkBases ?? [])
+          .map((t) => t.id)
+          .filter((id): id is string => typeof id === "string" && id.length > 0)
+      });
+    }
+    outboundRoutesCache.set(organizationId, {
+      expiresAt: Date.now() + OUTBOUND_ROUTES_TTL_MS,
+      routes
+    });
+  } catch (error) {
+    if (error instanceof AppError && (error.statusCode === 401 || error.statusCode === 429 || error.statusCode === 499)) {
+      throw error;
+    }
+  }
+  return routes;
+}
+
+async function loadSiteNumberPlansCached(
+  organizationId: string,
+  signal?: AbortSignal
+): Promise<SiteNumberPlanContext[]> {
+  const cached = sitePlansCache.get(organizationId);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.sites;
+  }
+
+  const contexts: SiteNumberPlanContext[] = [];
+  try {
+    const sitesRes = await genesysRequest<{
+      entities?: Array<{
+        id?: string;
+        name?: string;
+        managed?: boolean;
+        callerId?: string;
+        location?: { address?: { country?: string } };
+      }>;
+    }>(organizationId, "/api/v2/telephony/providers/edges/sites?pageSize=50", { signal });
+
+    const customerSites = (sitesRes.entities ?? []).filter((s) => s.id && s.managed !== true);
+    const planResults = await Promise.allSettled(
+      customerSites.map(async (site) => {
+        const plans = await genesysRequest<
+          Array<{
+            name?: string;
+            match?: string;
+            classification?: string;
+            numbers?: Array<{ start?: string; end?: string }>;
+          }>
+        >(organizationId, `/api/v2/telephony/providers/edges/sites/${encodeURIComponent(site.id!)}/numberplans`, { signal });
+
+        const inboundExactNumbers = new Set<string>();
+        const inboundRanges: Array<{ start: string; end: string }> = [];
+        const outboundPatterns: Array<{ regex: RegExp; classification: string }> = [];
+        let inferredPrefix: string | null = null;
+
+        for (const plan of plans ?? []) {
+          const classification = (plan.classification ?? "").trim();
+          const planName = (plan.name ?? "").trim().toLowerCase();
+          const hasNumbers = Array.isArray(plan.numbers) && plan.numbers.length > 0;
+          if (hasNumbers && classification.toLowerCase() !== "emergency") {
+            for (const rng of plan.numbers ?? []) {
+              const s = normalizeDigits(rng.start);
+              const e = normalizeDigits(rng.end || rng.start);
+              if (!s) continue;
+              if (!inferredPrefix) inferredPrefix = inferCountryPrefixFromDigits(s);
+              if (!e || s === e) {
+                inboundExactNumbers.add(s);
+              } else {
+                inboundRanges.push({ start: s <= e ? s : e, end: s <= e ? e : s });
+              }
+            }
+          }
+          if (
+            plan.match &&
+            classification &&
+            classification.toLowerCase() !== "emergency" &&
+            classification.toLowerCase() !== "suicide prevention" &&
+            classification.toLowerCase() !== "network" &&
+            !planName.includes("emergency")
+          ) {
+            try {
+              outboundPatterns.push({ regex: new RegExp(plan.match), classification });
+            } catch {
+              // ignore malformed regex from Genesys
+            }
+          }
+        }
+
+        const callerIdDigits = normalizeDigits(site.callerId);
+        const countryCode = site.location?.address?.country?.toUpperCase() ?? "";
+        const countryPrefix =
+          inferCountryPrefixFromDigits(callerIdDigits) ??
+          inferredPrefix ??
+          (COUNTRY_CALLING_CODES[countryCode] ?? null);
+
+        return {
+          siteId: site.id!,
+          siteName: site.name ?? site.id!,
+          countryPrefix,
+          callerIdDigits: callerIdDigits || null,
+          inboundExactNumbers,
+          inboundRanges,
+          outboundPatterns
+        } satisfies SiteNumberPlanContext;
+      })
+    );
+
+    for (const res of planResults) {
+      if (res.status === "fulfilled") {
+        contexts.push(res.value);
+      } else if (
+        res.reason instanceof AppError &&
+        (res.reason.statusCode === 401 || res.reason.statusCode === 429 || res.reason.statusCode === 499)
+      ) {
+        throw res.reason;
+      }
+    }
+
+    sitePlansCache.set(organizationId, {
+      expiresAt: Date.now() + SITE_PLANS_TTL_MS,
+      sites: contexts
+    });
+  } catch (error) {
+    if (error instanceof AppError && (error.statusCode === 401 || error.statusCode === 429 || error.statusCode === 499)) {
+      throw error;
+    }
+  }
+  return contexts;
+}
 
 async function loadUserNamesDirectory(organizationId: string, signal?: AbortSignal): Promise<Map<string, string>> {
   const cached = userDirCache.get(organizationId);
@@ -334,6 +597,10 @@ function buildEmptyDiagnostics(
     forbidden: options.forbidden,
     error: options.error,
     note: "Genesys Analytics mediaEndpointStats no expone jitterMs nativo; usa maxLatencyMs, minMos, packetLoss, invalid/underrun/overrun packets y correlación por tramo.",
+    activeVoiceTotal: 0,
+    activeVoiceInbound: 0,
+    activeVoiceOutbound: 0,
+    activeVoiceTruncated: false,
     sampledConversations: 0,
     totalHits: 0,
     truncated: false,
@@ -360,6 +627,7 @@ function buildEmptyDiagnostics(
     },
     affectedAgents: [],
     edgeMediaHealth: [],
+    trunkTraffic: [],
     incidentSamples: [],
     isolation: {
       verdict: "INSUFFICIENT_DATA",
@@ -424,48 +692,97 @@ async function computeTelephonyDiagnostics(
   const now = new Date();
   const start = new Date(now.getTime() - windowHours * 60 * 60 * 1000);
   const interval = `${start.toISOString()}/${now.toISOString()}`;
+  const activeStart = new Date(now.getTime() - 2 * 60 * 60 * 1000);
+  const activeInterval = `${activeStart.toISOString()}/${now.toISOString()}`;
   const pageSize = 100;
   const maxPages = 3; // Up to 300 recent voice conversations — safe for rate limits & latency
+  const maxActivePages = 10;
+
+  const voiceSegmentFilter = [
+    {
+      type: "and",
+      predicates: [
+        {
+          type: "dimension",
+          dimension: "mediaType",
+          operator: "matches",
+          value: "voice"
+        }
+      ]
+    }
+  ];
 
   const conversations: RawConversation[] = [];
   let totalHits: number | null = null;
+  const activeConversations: RawConversation[] = [];
+  let activeTotalHits: number | null = null;
 
   try {
-    for (let pageNumber = 1; pageNumber <= maxPages; pageNumber++) {
-      const page = await genesysRequest<{
-        totalHits?: number;
-        conversations?: RawConversation[];
-      }>(organizationId, "/api/v2/analytics/conversations/details/query", {
-        method: "POST",
-        signal,
-        body: {
-          interval,
-          order: "desc",
-          orderBy: "conversationStart",
-          paging: { pageSize, pageNumber },
-          segmentFilters: [
-            {
-              type: "and",
-              predicates: [
-                {
-                  type: "dimension",
-                  dimension: "mediaType",
-                  operator: "matches",
-                  value: "voice"
-                }
-              ]
-            }
-          ]
-        }
-      });
+    const fetchWindowTask = (async () => {
+      for (let pageNumber = 1; pageNumber <= maxPages; pageNumber++) {
+        const page = await genesysRequest<{
+          totalHits?: number;
+          conversations?: RawConversation[];
+        }>(organizationId, "/api/v2/analytics/conversations/details/query", {
+          method: "POST",
+          signal,
+          body: {
+            interval,
+            order: "desc",
+            orderBy: "conversationStart",
+            paging: { pageSize, pageNumber },
+            segmentFilters: voiceSegmentFilter
+          }
+        });
 
-      const batch = page.conversations ?? [];
-      if (typeof page.totalHits === "number") totalHits = page.totalHits;
-      conversations.push(...batch);
-      if (batch.length < pageSize || (totalHits !== null && conversations.length >= totalHits)) {
-        break;
+        const batch = page.conversations ?? [];
+        if (typeof page.totalHits === "number") totalHits = page.totalHits;
+        conversations.push(...batch);
+        if (batch.length < pageSize || (totalHits !== null && conversations.length >= totalHits)) {
+          break;
+        }
       }
-    }
+    })();
+
+    const fetchActiveTask = (async () => {
+      for (let pageNumber = 1; pageNumber <= maxActivePages; pageNumber++) {
+        const page = await genesysRequest<{
+          totalHits?: number;
+          conversations?: RawConversation[];
+        }>(organizationId, "/api/v2/analytics/conversations/details/query", {
+          method: "POST",
+          signal,
+          body: {
+            interval: activeInterval,
+            order: "desc",
+            orderBy: "conversationStart",
+            paging: { pageSize, pageNumber },
+            conversationFilters: [
+              {
+                type: "and",
+                predicates: [
+                  {
+                    type: "dimension",
+                    dimension: "conversationEnd",
+                    operator: "notExists"
+                  }
+                ]
+              }
+            ],
+            segmentFilters: voiceSegmentFilter
+          }
+        });
+
+        const batch = page.conversations ?? [];
+        if (typeof page.totalHits === "number") activeTotalHits = page.totalHits;
+        activeConversations.push(...batch);
+        if (batch.length < pageSize || (activeTotalHits !== null && activeConversations.length >= activeTotalHits)) {
+          break;
+        }
+      }
+    })();
+
+    await Promise.all([fetchWindowTask, fetchActiveTask]);
   } catch (error) {
     if (error instanceof AppError && (error.statusCode === 401 || error.statusCode === 429 || error.statusCode === 499)) {
       throw error;
@@ -478,16 +795,20 @@ async function computeTelephonyDiagnostics(
     });
   }
 
-  // Gather Edge, Trunk & User directory context (cached, graceful if 403)
-  const [edgesRes, trunksRes, userNamesRes] = await Promise.allSettled([
+  // Gather Edge, Trunk, Outbound Routes, Site Number Plans & User directory context (cached, graceful if 403)
+  const [edgesRes, trunksRes, userNamesRes, outboundRoutesRes, sitePlansRes] = await Promise.allSettled([
     getRealEdges(organizationId, signal),
     listGenesysTrunksWithSrtp(organizationId, undefined, signal),
-    loadUserNamesDirectory(organizationId, signal)
+    loadUserNamesDirectory(organizationId, signal),
+    loadOutboundRoutesCached(organizationId, signal),
+    loadSiteNumberPlansCached(organizationId, signal)
   ]);
 
   const edgesList = edgesRes.status === "fulfilled" ? edgesRes.value : [];
   const trunksList = trunksRes.status === "fulfilled" ? trunksRes.value : [];
   const userNamesById = userNamesRes.status === "fulfilled" ? userNamesRes.value : new Map<string, string>();
+  const outboundRoutes = outboundRoutesRes.status === "fulfilled" ? outboundRoutesRes.value : [];
+  const sitePlans = sitePlansRes.status === "fulfilled" ? sitePlansRes.value : [];
   const edgeNameById = new Map<string, string>();
   for (const edge of edgesList) {
     if (edge.id) edgeNameById.set(edge.id, edge.name);
@@ -529,9 +850,94 @@ async function computeTelephonyDiagnostics(
     errorDisconnects: number;
   }
   const edgeMap = new Map<string, EdgeAgg>();
+  const edgeActiveMap = new Map<string, number>();
 
   const incidentSamples: TelephonyIncidentSample[] = [];
   const seenIncidentIds = new Set<string>();
+
+  interface ExternalCallRecord {
+    conversationId: string;
+    start: string | null;
+    end: string | null;
+    direction: "inbound" | "outbound";
+    dnis: string;
+    ani: string;
+    mosMin: number | null;
+    receivedPackets: number;
+    discardedPackets: number;
+    isShortDrop: boolean;
+    isTransportFail: boolean;
+  }
+  const externalCallRecords: ExternalCallRecord[] = [];
+  const activeRecords: ExternalCallRecord[] = [];
+  let activeVoiceInbound = 0;
+  let activeVoiceOutbound = 0;
+  const activeVoiceTruncated =
+    activeTotalHits !== null
+      ? activeTotalHits > activeConversations.length
+      : activeConversations.length === pageSize * maxActivePages;
+
+  for (const conv of activeConversations) {
+    if (conv.conversationEnd != null) continue;
+    const convId = conv.conversationId ?? "";
+    const hasActiveVoice = (conv.participants ?? []).some((p) =>
+      (p.sessions ?? []).some(
+        (s) => s.mediaType === "voice" && (s.segments ?? []).some((seg) => seg.segmentEnd == null)
+      )
+    );
+    if (!hasActiveVoice) continue;
+
+    const dir: "inbound" | "outbound" = conv.originatingDirection === "outbound" ? "outbound" : "inbound";
+    if (conv.originatingDirection === "outbound") activeVoiceOutbound++;
+    else if (conv.originatingDirection === "inbound") activeVoiceInbound++;
+
+    let extDnis = "";
+    let extAni = "";
+    let extDir: "inbound" | "outbound" = dir;
+    let hasExternal = false;
+    const activeEdgeIds = new Set<string>();
+
+    for (const p of conv.participants ?? []) {
+      const purpose = (p.purpose ?? "").toLowerCase();
+      const isExt = purpose === "external" || purpose === "customer";
+      for (const s of p.sessions ?? []) {
+        if (s.mediaType !== "voice") continue;
+        const isSessActive = (s.segments ?? []).some((seg) => seg.segmentEnd == null);
+        if (isSessActive && s.edgeId) {
+          activeEdgeIds.add(s.edgeId);
+        }
+        if (isExt) {
+          hasExternal = true;
+          const rawDnis = (s.sessionDnis ?? s.dnis ?? "").trim();
+          if (rawDnis && !extDnis) extDnis = rawDnis.replace(/^tel:/i, "");
+          const rawAni = (s.ani ?? "").trim();
+          if (rawAni && !extAni) extAni = rawAni.replace(/^tel:/i, "");
+          if (s.direction === "outbound") extDir = "outbound";
+        }
+      }
+    }
+
+    for (const eid of activeEdgeIds) {
+      edgeActiveMap.set(eid, (edgeActiveMap.get(eid) ?? 0) + 1);
+    }
+
+    if (hasExternal && convId) {
+      activeRecords.push({
+        conversationId: convId,
+        start: conv.conversationStart ?? null,
+        end: null,
+        direction: extDir,
+        dnis: extDnis || "Sin DNIS",
+        ani: extAni,
+        mosMin: null,
+        receivedPackets: 0,
+        discardedPackets: 0,
+        isShortDrop: false,
+        isTransportFail: false
+      });
+    }
+  }
+  const activeVoiceTotal = activeVoiceInbound + activeVoiceOutbound;
 
   for (const conv of conversations) {
     const convId = conv.conversationId ?? "";
@@ -539,6 +945,14 @@ async function computeTelephonyDiagnostics(
     let convInteractMs = 0;
     let convHasInteract = false;
     let convHasEndedZeroRtp = false;
+    let convExtDnis = "";
+    let convExtAni = "";
+    let convExtDir: "inbound" | "outbound" = conv.originatingDirection === "outbound" ? "outbound" : "inbound";
+    let convExtMosMin: number | null = null;
+    let convExtRecv = 0;
+    let convExtDisc = 0;
+    let convExtTransportFail = false;
+    let convHasExternalVoice = false;
 
     for (const participant of conv.participants ?? []) {
       const purpose = (participant.purpose ?? "").toLowerCase();
@@ -775,17 +1189,48 @@ async function computeTelephonyDiagnostics(
             agentName: isAgentLeg ? resolvedAgentName : null
           });
         }
+
+        if (isExternalLeg) {
+          convHasExternalVoice = true;
+          const rawDnis = (session.sessionDnis ?? session.dnis ?? "").trim();
+          if (rawDnis && !convExtDnis) convExtDnis = rawDnis.replace(/^tel:/i, "");
+          const rawAni = (session.ani ?? "").trim();
+          if (rawAni && !convExtAni) convExtAni = rawAni.replace(/^tel:/i, "");
+          if (session.direction === "outbound") convExtDir = "outbound";
+          if (sessMosMin !== null) {
+            convExtMosMin = convExtMosMin === null ? sessMosMin : Math.min(convExtMosMin, sessMosMin);
+          }
+          convExtRecv += sessRecv;
+          convExtDisc += sessDisc;
+          if (isTransportFail) convExtTransportFail = true;
+        }
       }
     }
 
+    const isShortDrop = convHasInteract && conv.conversationEnd != null && convInteractMs > 0 && convInteractMs <= 10_000;
     if (convHasInteract && conv.conversationEnd != null) {
       connectedCalls++;
-      if (convInteractMs > 0 && convInteractMs <= 10_000) {
+      if (isShortDrop) {
         shortDropsCount++;
       }
     }
     if (convHasEndedZeroRtp) {
       zeroRtpCallsCount++;
+    }
+    if (convHasExternalVoice && convId) {
+      externalCallRecords.push({
+        conversationId: convId,
+        start: conv.conversationStart ?? null,
+        end: conv.conversationEnd ?? null,
+        direction: convExtDir,
+        dnis: convExtDnis || "Sin DNIS",
+        ani: convExtAni,
+        mosMin: convExtMosMin,
+        receivedPackets: convExtRecv,
+        discardedPackets: convExtDisc,
+        isShortDrop,
+        isTransportFail: convExtTransportFail
+      });
     }
   }
 
@@ -857,8 +1302,27 @@ async function computeTelephonyDiagnostics(
       };
     });
 
+  for (const [eid] of edgeActiveMap) {
+    if (!edgeMap.has(eid)) {
+      edgeMap.set(eid, {
+        edgeId: eid,
+        sessions: 0,
+        mosValues: [],
+        receivedPackets: 0,
+        discardedPackets: 0,
+        transportFailures: 0,
+        errorDisconnects: 0
+      });
+    }
+  }
+
   const edgeMediaHealth: EdgeMediaHealth[] = [...edgeMap.values()]
-    .sort((a, b) => b.transportFailures + b.errorDisconnects - (a.transportFailures + a.errorDisconnects) || b.sessions - a.sessions)
+    .sort(
+      (a, b) =>
+        (edgeActiveMap.get(b.edgeId) ?? 0) - (edgeActiveMap.get(a.edgeId) ?? 0) ||
+        b.transportFailures + b.errorDisconnects - (a.transportFailures + a.errorDisconnects) ||
+        b.sessions - a.sessions
+    )
     .map((e) => {
       const tot = e.receivedPackets + e.discardedPackets;
       const lossPct = tot > 0 ? round((e.discardedPackets / tot) * 100, 2) : null;
@@ -873,6 +1337,7 @@ async function computeTelephonyDiagnostics(
       return {
         edgeId: e.edgeId,
         edgeName: edgeNameById.get(e.edgeId) ?? e.edgeId,
+        activeSessions: edgeActiveMap.get(e.edgeId) ?? 0,
         sessions: e.sessions,
         mosAvg,
         packetLossPercent: lossPct,
@@ -892,6 +1357,76 @@ async function computeTelephonyDiagnostics(
     trunks: trunksList
   });
 
+  const externalTrunks = trunksList.filter((t) => t.trunkType === "EXTERNAL");
+  const trunkTraffic = await resolveTrunkTraffic({
+    organizationId,
+    activeRecords,
+    records: externalCallRecords,
+    externalTrunks,
+    outboundRoutes,
+    sitePlans,
+    signal
+  });
+
+  // When BYOC Cloud sessions omit session.edgeId, attribute Site RTP/traffic via trunk->site mapping
+  if (edgeMediaHealth.length === 0 && trunkTraffic.length > 0) {
+    const bySite = new Map<
+      string,
+      {
+        activeSessions: number;
+        sessions: number;
+        mosWeighted: number;
+        mosWeight: number;
+        lossWeighted: number;
+        lossWeight: number;
+        tf: number;
+      }
+    >();
+    for (const tt of trunkTraffic) {
+      if (!tt.siteName || (tt.totalCalls === 0 && tt.activeTotal === 0)) continue;
+      const cur = bySite.get(tt.siteName) ?? {
+        activeSessions: 0,
+        sessions: 0,
+        mosWeighted: 0,
+        mosWeight: 0,
+        lossWeighted: 0,
+        lossWeight: 0,
+        tf: 0
+      };
+      cur.activeSessions += tt.activeTotal;
+      cur.sessions += tt.totalCalls;
+      if (tt.mosAvg !== null && tt.totalCalls > 0) {
+        cur.mosWeighted += tt.mosAvg * tt.totalCalls;
+        cur.mosWeight += tt.totalCalls;
+      }
+      if (tt.packetLossPercent !== null && tt.totalCalls > 0) {
+        cur.lossWeighted += tt.packetLossPercent * tt.totalCalls;
+        cur.lossWeight += tt.totalCalls;
+      }
+      cur.tf += tt.transportFailures;
+      bySite.set(tt.siteName, cur);
+    }
+
+    for (const edge of edgesList) {
+      const siteKey = edge.name.replace(/^Site:\s*/i, "");
+      const siteAgg = bySite.get(siteKey);
+      if (!siteAgg || (siteAgg.sessions === 0 && siteAgg.activeSessions === 0)) continue;
+      const mosAvg = siteAgg.mosWeight > 0 ? round(siteAgg.mosWeighted / siteAgg.mosWeight, 2) : null;
+      const lossPct = siteAgg.lossWeight > 0 ? round(siteAgg.lossWeighted / siteAgg.lossWeight, 2) : null;
+      edgeMediaHealth.push({
+        edgeId: edge.id ?? edge.name,
+        edgeName: edge.name,
+        activeSessions: siteAgg.activeSessions,
+        sessions: siteAgg.sessions,
+        mosAvg,
+        packetLossPercent: lossPct,
+        transportFailures: siteAgg.tf,
+        errorDisconnects: 0,
+        status: evaluateMediaStatus(mosAvg, null, lossPct, siteAgg.sessions)
+      });
+    }
+  }
+
   const truncated =
     totalHits !== null ? totalHits > conversations.length : conversations.length === pageSize * maxPages;
 
@@ -903,6 +1438,10 @@ async function computeTelephonyDiagnostics(
     forbidden: false,
     error: null,
     note: "Genesys Analytics mediaEndpointStats no expone jitterMs nativo; usa maxLatencyMs, minMos, packetLoss, invalid/underrun/overrun packets y correlación por tramo.",
+    activeVoiceTotal,
+    activeVoiceInbound,
+    activeVoiceOutbound,
+    activeVoiceTruncated,
     sampledConversations: conversations.length,
     totalHits,
     truncated,
@@ -911,9 +1450,498 @@ async function computeTelephonyDiagnostics(
     signaling,
     affectedAgents,
     edgeMediaHealth,
+    trunkTraffic,
     incidentSamples: incidentSamples.sort((a, b) => (a.severity === b.severity ? 0 : a.severity === "Crítica" ? -1 : 1)),
     isolation
   };
+}
+
+function normalizeHostList(items: string[]): string[] {
+  return items
+    .map((item) => item.trim().toLowerCase().replace(/\/\d+$/, "").replace(/:\d+$/, ""))
+    .filter(Boolean);
+}
+
+function matchTrunkFromTracePackets(
+  packets: Array<{ ruriDomain?: unknown; callid?: unknown }>,
+  externalTrunks: Awaited<ReturnType<typeof listGenesysTrunksWithSrtp>>
+): Awaited<ReturnType<typeof listGenesysTrunksWithSrtp>>[number] | null {
+  const ruriDomains = packets
+    .map((p) => (typeof p.ruriDomain === "string" ? p.ruriDomain.trim().toLowerCase() : ""))
+    .filter(Boolean);
+  const callIdHosts = packets
+    .map((p) => {
+      const cid = typeof p.callid === "string" ? p.callid.trim() : "";
+      const atIdx = cid.lastIndexOf("@");
+      return atIdx > -1 ? cid.slice(atIdx + 1).toLowerCase().replace(/:\d+$/, "") : "";
+    })
+    .filter(Boolean);
+
+  // Pass 1: exact BYOC termination URI prefix (e.g. SHDProduccion.byoc.usw2.pure.cloud / bancaribepdn.byoc...)
+  for (const trunk of externalTrunks) {
+    const uri = trunk.inboundTerminationUri?.trim().toLowerCase();
+    const outFqdn = trunk.terminationFqdn?.trim().toLowerCase();
+    for (const dom of ruriDomains) {
+      const bareDom = dom.replace(/:\d+$/, "");
+      if (uri && (bareDom === uri || bareDom.startsWith(`${uri}.`))) {
+        return trunk;
+      }
+      if (outFqdn && (bareDom === outFqdn || bareDom.includes(outFqdn))) {
+        return trunk;
+      }
+    }
+  }
+
+  // Pass 2: exact SBC IP / Proxy host / FQDN match
+  const traceHosts = new Set([...ruriDomains.map((d) => d.replace(/:\d+$/, "")), ...callIdHosts]);
+  for (const trunk of externalTrunks) {
+    const hosts = new Set([
+      ...normalizeHostList(trunk.aclAllowIps),
+      ...normalizeHostList(trunk.sipServers)
+    ]);
+    for (const h of traceHosts) {
+      if (hosts.has(h)) return trunk;
+    }
+  }
+
+  return null;
+}
+
+function resolveByNumberPlanOrRoute(params: {
+  direction: "inbound" | "outbound";
+  dnis: string;
+  ani: string;
+  externalTrunks: Awaited<ReturnType<typeof listGenesysTrunksWithSrtp>>;
+  outboundRoutes: CachedOutboundRoute[];
+  sitePlans: SiteNumberPlanContext[];
+}): { trunkId: string; method: TrunkTrafficSummary["attributionMethod"] } | null {
+  const { direction, dnis, ani, externalTrunks, outboundRoutes, sitePlans } = params;
+  const enabledTrunks = externalTrunks.filter((t) => t.enabled);
+  const enabledById = new Map(enabledTrunks.map((t) => [t.trunkId, t]));
+  const trunksBySiteId = new Map<string, typeof enabledTrunks>();
+  for (const t of enabledTrunks) {
+    if (!t.siteId) continue;
+    const list = trunksBySiteId.get(t.siteId) ?? [];
+    list.push(t);
+    trunksBySiteId.set(t.siteId, list);
+  }
+  for (const route of outboundRoutes) {
+    if (!route.enabled || !route.siteId || !sitePlans.some((sp) => sp.siteId === route.siteId)) continue;
+    for (const trunkId of route.externalTrunkBaseIds) {
+      const trunk = enabledById.get(trunkId);
+      if (!trunk) continue;
+      const existing = trunksBySiteId.get(route.siteId) ?? [];
+      if (!existing.some((x) => x.trunkId === trunk.trunkId)) {
+        existing.push(trunk);
+        trunksBySiteId.set(route.siteId, existing);
+      }
+    }
+  }
+
+  // Map unique countryPrefix -> siteId when each site represents a distinct country/carrier prefix
+  const sitesByPrefix = new Map<string, SiteNumberPlanContext[]>();
+  for (const sp of sitePlans) {
+    if (!sp.countryPrefix) continue;
+    if (!(trunksBySiteId.get(sp.siteId)?.length)) continue;
+    const list = sitesByPrefix.get(sp.countryPrefix) ?? [];
+    list.push(sp);
+    sitesByPrefix.set(sp.countryPrefix, list);
+  }
+
+  const dnisDigits = normalizeDigits(dnis);
+  const aniDigits = normalizeDigits(ani);
+  const aniPrefix = inferCountryPrefixFromDigits(aniDigits);
+
+  if (direction === "inbound") {
+    // 1) Exact Inbound NumberPlan range/number match per Site
+    if (dnisDigits) {
+      const matchedSites: SiteNumberPlanContext[] = [];
+      for (const sp of sitePlans) {
+        if (!(trunksBySiteId.get(sp.siteId)?.length)) continue;
+        const exactHit = sp.inboundExactNumbers.has(dnisDigits);
+        const rangeHit = sp.inboundRanges.some(
+          (r) =>
+            dnisDigits.length === r.start.length &&
+            dnisDigits >= r.start &&
+            dnisDigits <= r.end
+        );
+        if (exactHit || rangeHit) matchedSites.push(sp);
+      }
+      if (matchedSites.length === 1) {
+        const siteTrunks = trunksBySiteId.get(matchedSites[0]!.siteId) ?? [];
+        if (siteTrunks.length === 1) {
+          return { trunkId: siteTrunks[0]!.trunkId, method: "Plan de Numeración" };
+        }
+      }
+
+      // 2) Country prefix match when Sites with enabled trunks map uniquely by country code (+506 vs +507, etc.)
+      const dnisPrefix = inferCountryPrefixFromDigits(dnisDigits);
+      if (dnisPrefix) {
+        const prefixSites = sitesByPrefix.get(dnisPrefix) ?? [];
+        if (prefixSites.length === 1) {
+          const siteTrunks = trunksBySiteId.get(prefixSites[0]!.siteId) ?? [];
+          if (siteTrunks.length === 1) {
+            return { trunkId: siteTrunks[0]!.trunkId, method: "Plan de Numeración" };
+          }
+        }
+      }
+    }
+  } else {
+    // Outbound: match NumberPlan classification regexes + OutboundRoutes
+    const enabledRoutes = outboundRoutes.filter((r) => r.enabled);
+    const matchingRoutes: CachedOutboundRoute[] = [];
+
+    for (const route of enabledRoutes) {
+      const sp = route.siteId ? sitePlans.find((s) => s.siteId === route.siteId) : undefined;
+      if (!sp) continue;
+      if (dnisDigits) {
+        const matchedClassifications = new Set<string>();
+        for (const pat of sp.outboundPatterns) {
+          if (pat.regex.test(dnisDigits) || (dnis && pat.regex.test(dnis))) {
+            matchedClassifications.add(pat.classification.toLowerCase());
+          }
+        }
+        if (matchedClassifications.size > 0) {
+          const hits = route.classificationTypes.some((c) => matchedClassifications.has(c.toLowerCase()));
+          if (hits) {
+            matchingRoutes.push(route);
+          }
+        }
+      }
+    }
+
+    // Narrow down by caller ANI site if available (e.g. +50622128298 -> Oficinas BCT)
+    const candidateRoutes = matchingRoutes.length > 0 ? matchingRoutes : enabledRoutes;
+    const aniSiteIds = new Set(
+      aniDigits
+        ? sitePlans
+            .filter(
+              (sp) =>
+                sp.callerIdDigits === aniDigits ||
+                sp.inboundExactNumbers.has(aniDigits) ||
+                (aniPrefix && (sitesByPrefix.get(aniPrefix)?.length ?? 0) === 1 && sp.countryPrefix === aniPrefix)
+            )
+            .map((sp) => sp.siteId)
+        : []
+    );
+
+    const aniScopedRoutes =
+      aniSiteIds.size > 0
+        ? candidateRoutes.filter((r) => r.siteId && aniSiteIds.has(r.siteId))
+        : candidateRoutes;
+    const effectiveRoutes = aniScopedRoutes.length > 0 ? aniScopedRoutes : candidateRoutes;
+
+    const candidateTrunkIds = [
+      ...new Set(
+        effectiveRoutes
+          .flatMap((r) => r.externalTrunkBaseIds)
+          .filter((id) => enabledById.has(id))
+      )
+    ];
+
+    if (candidateTrunkIds.length === 1) {
+      return { trunkId: candidateTrunkIds[0]!, method: "Ruta Saliente" };
+    }
+    if (matchingRoutes.length > 0 && candidateTrunkIds.length > 1) {
+      // Multiple routes matched without ANI disambiguation -> pick first matching enabled trunk
+      return { trunkId: candidateTrunkIds[0]!, method: "Ruta Saliente" };
+    }
+  }
+
+  // Fallback when org has only one enabled external trunk
+  if (enabledTrunks.length === 1) {
+    return { trunkId: enabledTrunks[0]!.trunkId, method: "Única troncal" };
+  }
+  return null;
+}
+
+const METHOD_PRIORITY: Record<TrunkTrafficSummary["attributionMethod"], number> = {
+  "Traza SIP (Exacta)": 5,
+  "Métricas Edge": 4,
+  "Plan de Numeración": 3,
+  "Ruta Saliente": 2,
+  "Única troncal": 1,
+  "Sin tráfico detectado": 0
+};
+
+async function resolveTrunkTraffic(params: {
+  organizationId: string;
+  activeRecords: Array<{
+    conversationId: string;
+    start: string | null;
+    end: string | null;
+    direction: "inbound" | "outbound";
+    dnis: string;
+    ani: string;
+    mosMin: number | null;
+    receivedPackets: number;
+    discardedPackets: number;
+    isShortDrop: boolean;
+    isTransportFail: boolean;
+  }>;
+  records: Array<{
+    conversationId: string;
+    start: string | null;
+    end: string | null;
+    direction: "inbound" | "outbound";
+    dnis: string;
+    ani: string;
+    mosMin: number | null;
+    receivedPackets: number;
+    discardedPackets: number;
+    isShortDrop: boolean;
+    isTransportFail: boolean;
+  }>;
+  externalTrunks: Awaited<ReturnType<typeof listGenesysTrunksWithSrtp>>;
+  outboundRoutes: CachedOutboundRoute[];
+  sitePlans: SiteNumberPlanContext[];
+  signal?: AbortSignal;
+}): Promise<TrunkTrafficSummary[]> {
+  const { organizationId, activeRecords, records, externalTrunks, outboundRoutes, sitePlans, signal } = params;
+  if (externalTrunks.length === 0) return [];
+
+  const routeKeyOf = (rec: { direction: "inbound" | "outbound"; dnis: string; ani: string }) => {
+    const aniPref = inferCountryPrefixFromDigits(normalizeDigits(rec.ani)) ?? "";
+    return `${rec.direction}|${rec.dnis}|${aniPref}`;
+  };
+
+  // Group both active (priority) and historical records by routeKey to probe uncached SIP routes once
+  const groupMap = new Map<string, { weight: number; samples: typeof records }>();
+  for (const rec of activeRecords) {
+    const key = routeKeyOf(rec);
+    const entry = groupMap.get(key) ?? { weight: 0, samples: [] };
+    entry.weight += 1000; // strongly prioritize active routes for SIP trace lookup
+    entry.samples.push(rec);
+    groupMap.set(key, entry);
+  }
+  for (const rec of records) {
+    const key = routeKeyOf(rec);
+    const entry = groupMap.get(key) ?? { weight: 0, samples: [] };
+    entry.weight += 1;
+    entry.samples.push(rec);
+    groupMap.set(key, entry);
+  }
+
+  const routeResolution = new Map<
+    string,
+    { trunkId: string; method: TrunkTrafficSummary["attributionMethod"] }
+  >();
+  const nowMs = Date.now();
+  const uncachedGroups: Array<[string, typeof records]> = [];
+
+  for (const [key, entry] of [...groupMap.entries()].sort((a, b) => b[1].weight - a[1].weight)) {
+    const cached = routeTrunkCache.get(`${organizationId}|${key}`);
+    if (cached && cached.expiresAt > nowMs) {
+      routeResolution.set(key, { trunkId: cached.trunkId, method: cached.method });
+    } else if (uncachedGroups.length < 10) {
+      uncachedGroups.push([key, entry.samples]);
+    }
+  }
+
+  // Probe SIP traces for uncached groups unless siptraces recently returned 403 for this org
+  let sipForbidden = (siptraceForbiddenUntil.get(organizationId) ?? 0) > nowMs;
+  if (!sipForbidden && uncachedGroups.length > 0) {
+    let cursor = 0;
+    const workers = Array.from({ length: Math.min(5, uncachedGroups.length) }, async () => {
+      while (cursor < uncachedGroups.length && !sipForbidden) {
+        const item = uncachedGroups[cursor++];
+        if (!item) continue;
+        const [key, groupRecs] = item;
+        for (const sample of groupRecs.slice(0, 2)) {
+          if (sipForbidden) break;
+          try {
+            const baseStart = sample.start ? Date.parse(sample.start) : Date.now() - 3600_000;
+            const baseEnd = sample.end ? Date.parse(sample.end) : Date.now();
+            const dateStart = new Date(baseStart - 60_000).toISOString();
+            const dateEnd = new Date(baseEnd + 60_000).toISOString();
+            const res = await genesysRequest<{
+              data?: Array<{ ruriDomain?: unknown; callid?: unknown }>;
+            }>(
+              organizationId,
+              `/api/v2/telephony/siptraces?conversationId=${encodeURIComponent(sample.conversationId)}&dateStart=${encodeURIComponent(dateStart)}&dateEnd=${encodeURIComponent(dateEnd)}`,
+              { signal }
+            );
+            const matched = matchTrunkFromTracePackets(res.data ?? [], externalTrunks);
+            if (matched) {
+              const resolved = { trunkId: matched.trunkId, method: "Traza SIP (Exacta)" as const };
+              routeResolution.set(key, resolved);
+              if (routeTrunkCache.size >= 1500) routeTrunkCache.clear();
+              routeTrunkCache.set(`${organizationId}|${key}`, {
+                expiresAt: Date.now() + ROUTE_TRUNK_CACHE_TTL_MS,
+                ...resolved
+              });
+              break;
+            }
+          } catch (error) {
+            if (error instanceof AppError && (error.statusCode === 401 || error.statusCode === 429 || error.statusCode === 499)) {
+              throw error;
+            }
+            if (error instanceof AppError && error.statusCode === 403) {
+              sipForbidden = true;
+              siptraceForbiddenUntil.set(organizationId, Date.now() + SIPTRACE_FORBIDDEN_TTL_MS);
+              break;
+            }
+          }
+        }
+      }
+    });
+    await Promise.all(workers);
+  }
+
+  interface TrunkAgg {
+    activeInbound: number;
+    activeOutbound: number;
+    activeDnisCounts: Map<string, number>;
+    inboundCalls: number;
+    outboundCalls: number;
+    mosValues: number[];
+    receivedPackets: number;
+    discardedPackets: number;
+    shortDropsCount: number;
+    transportFailures: number;
+    dnisCounts: Map<string, number>;
+    method: TrunkTrafficSummary["attributionMethod"];
+  }
+  const aggByTrunkId = new Map<string, TrunkAgg>();
+  for (const trunk of externalTrunks) {
+    aggByTrunkId.set(trunk.trunkId, {
+      activeInbound: 0,
+      activeOutbound: 0,
+      activeDnisCounts: new Map(),
+      inboundCalls: 0,
+      outboundCalls: 0,
+      mosValues: [],
+      receivedPackets: 0,
+      discardedPackets: 0,
+      shortDropsCount: 0,
+      transportFailures: 0,
+      dnisCounts: new Map(),
+      method: "Sin tráfico detectado"
+    });
+  }
+
+  const resolveRecord = (rec: { direction: "inbound" | "outbound"; dnis: string; ani: string }) => {
+    const key = routeKeyOf(rec);
+    let resolved = routeResolution.get(key) ?? null;
+    if (!resolved) {
+      resolved = resolveByNumberPlanOrRoute({
+        direction: rec.direction,
+        dnis: rec.dnis,
+        ani: rec.ani,
+        externalTrunks,
+        outboundRoutes,
+        sitePlans
+      });
+      if (resolved) {
+        routeResolution.set(key, resolved);
+      }
+    }
+    return resolved;
+  };
+
+  const hasEdgeLiveMetrics = externalTrunks.some((t) => t.inboundCalls !== null || t.outboundCalls !== null);
+  if (hasEdgeLiveMetrics) {
+    for (const trunk of externalTrunks) {
+      const agg = aggByTrunkId.get(trunk.trunkId);
+      if (!agg) continue;
+      if (trunk.inboundCalls !== null || trunk.outboundCalls !== null) {
+        agg.activeInbound = trunk.inboundCalls ?? 0;
+        agg.activeOutbound = trunk.outboundCalls ?? 0;
+        if (agg.activeInbound + agg.activeOutbound > 0) {
+          agg.method = "Métricas Edge";
+        }
+      }
+    }
+  } else {
+    for (const rec of activeRecords) {
+      const resolved = resolveRecord(rec);
+      if (!resolved) continue;
+      const agg = aggByTrunkId.get(resolved.trunkId);
+      if (!agg) continue;
+      if (rec.direction === "outbound") agg.activeOutbound++;
+      else agg.activeInbound++;
+      if (rec.dnis && rec.dnis !== "Sin DNIS") {
+        agg.activeDnisCounts.set(rec.dnis, (agg.activeDnisCounts.get(rec.dnis) ?? 0) + 1);
+      }
+      if (METHOD_PRIORITY[resolved.method] > METHOD_PRIORITY[agg.method]) {
+        agg.method = resolved.method;
+      }
+    }
+  }
+
+  let attributedTotal = 0;
+  for (const rec of records) {
+    const resolved = resolveRecord(rec);
+    if (!resolved) continue;
+
+    const agg = aggByTrunkId.get(resolved.trunkId);
+    if (!agg) continue;
+
+    attributedTotal++;
+    if (rec.direction === "outbound") agg.outboundCalls++;
+    else agg.inboundCalls++;
+    if (rec.mosMin !== null) agg.mosValues.push(rec.mosMin);
+    agg.receivedPackets += rec.receivedPackets;
+    agg.discardedPackets += rec.discardedPackets;
+    if (rec.isShortDrop) agg.shortDropsCount++;
+    if (rec.isTransportFail) agg.transportFailures++;
+    if (rec.dnis && rec.dnis !== "Sin DNIS") {
+      agg.dnisCounts.set(rec.dnis, (agg.dnisCounts.get(rec.dnis) ?? 0) + 1);
+    }
+    if (METHOD_PRIORITY[resolved.method] > METHOD_PRIORITY[agg.method]) {
+      agg.method = resolved.method;
+    }
+  }
+
+  return externalTrunks
+    .map((trunk): TrunkTrafficSummary => {
+      const agg = aggByTrunkId.get(trunk.trunkId)!;
+      const activeTotal = agg.activeInbound + agg.activeOutbound;
+      const activeSaturationPercent =
+        trunk.maxConcurrentCalls && trunk.maxConcurrentCalls > 0
+          ? round((activeTotal / trunk.maxConcurrentCalls) * 100, 1)
+          : null;
+      const activeTopDnis = [...agg.activeDnisCounts.entries()]
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 3)
+        .map(([dnis, count]) => `${dnis} (${count})`);
+
+      const totalCalls = agg.inboundCalls + agg.outboundCalls;
+      const totPkts = agg.receivedPackets + agg.discardedPackets;
+      const topDnis = [...agg.dnisCounts.entries()]
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 4)
+        .map(([dnis, count]) => `${dnis} (${count})`);
+      const sbcDisplay =
+        trunk.sipServers[0] ?? trunk.terminationFqdn ?? (trunk.inboundTerminationUri ? `${trunk.inboundTerminationUri}.byoc` : null);
+
+      return {
+        trunkId: trunk.trunkId,
+        trunkName: trunk.trunkBaseName || trunk.trunkName,
+        siteName: trunk.siteName,
+        sbcDisplay,
+        activeInbound: agg.activeInbound,
+        activeOutbound: agg.activeOutbound,
+        activeTotal,
+        maxConcurrentCalls: trunk.maxConcurrentCalls,
+        activeSaturationPercent,
+        activeTopDnis,
+        inboundCalls: agg.inboundCalls,
+        outboundCalls: agg.outboundCalls,
+        totalCalls,
+        sharePercent: attributedTotal > 0 ? round((totalCalls / attributedTotal) * 100, 1) : null,
+        mosAvg:
+          agg.mosValues.length > 0
+            ? round(agg.mosValues.reduce((a, b) => a + b, 0) / agg.mosValues.length, 2)
+            : null,
+        packetLossPercent: totPkts > 0 ? round((agg.discardedPackets / totPkts) * 100, 2) : null,
+        shortDropsCount: agg.shortDropsCount,
+        transportFailures: agg.transportFailures,
+        topDnis,
+        attributionMethod: activeTotal > 0 || totalCalls > 0 ? agg.method : "Sin tráfico detectado"
+      };
+    })
+    .sort((a, b) => b.activeTotal - a.activeTotal || b.totalCalls - a.totalCalls || a.trunkName.localeCompare(b.trunkName));
 }
 
 function computeIsolationVerdict(params: {

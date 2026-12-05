@@ -22,6 +22,7 @@ export function useNocDashboard() {
   const errorMessage = ref("");
   const acknowledgedAlertIds = ref<Set<string>>(new Set());
   const refreshTick = ref(0);
+  const lastRefreshForced = ref(false);
 
   let refreshTimer: ReturnType<typeof setInterval> | undefined;
   let snapshotController: AbortController | null = null;
@@ -86,7 +87,7 @@ export function useNocDashboard() {
     }
   }
 
-  async function loadSnapshot(): Promise<void> {
+  async function loadSnapshot(force = false): Promise<void> {
     const organizationId = selectedOrganizationId.value;
     snapshotController?.abort();
 
@@ -107,7 +108,7 @@ export function useNocDashboard() {
     errorMessage.value = "";
 
     try {
-      const nextSnapshot = await fetchMonitoring(organizationId, controller.signal);
+      const nextSnapshot = await fetchMonitoring(organizationId, force, controller.signal);
       if (controller.signal.aborted) return;
       snapshot.value = nextSnapshot;
       acknowledgedAlertIds.value = new Set(
@@ -115,6 +116,7 @@ export function useNocDashboard() {
           nextSnapshot.alerts.some((alert) => alert.id === id)
         )
       );
+      lastRefreshForced.value = force;
       refreshTick.value++;
     } catch (error) {
       if (isAbortError(error)) return;
@@ -194,6 +196,7 @@ export function useNocDashboard() {
     errorMessage,
     activeAlerts,
     refreshTick,
+    lastRefreshForced,
     loadOrganizations,
     loadSnapshot,
     loadWallboard,

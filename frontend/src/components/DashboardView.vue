@@ -39,10 +39,11 @@ const props = defineProps<{
   activeAlerts: MonitoringSnapshot["alerts"];
   loading: boolean;
   refreshTick: number;
+  lastRefreshForced?: boolean;
   openAlertsTick?: number;
 }>();
 
-const emit = defineEmits<{ acknowledge: [id: string] }>();
+const emit = defineEmits<{ acknowledge: [id: string]; refreshNow: [] }>();
 
 const activeTab = ref("Resumen");
 const tabs = [
@@ -104,7 +105,7 @@ const formattedUpdatedAt = computed(() =>
   props.snapshot ? formatTimeSeconds(props.snapshot.generatedAt) : "—"
 );
 
-async function loadTabData(organizationId: string, tab: string): Promise<void> {
+async function loadTabData(organizationId: string, tab: string, force = false): Promise<void> {
   tabController?.abort();
   const controller = new AbortController();
   tabController = controller;
@@ -168,7 +169,7 @@ async function loadTabData(organizationId: string, tab: string): Promise<void> {
     try {
       const result = await fetchTelephonyDiagnostics(
         organizationId,
-        { windowHours: telephonyWindowHours.value },
+        { windowHours: telephonyWindowHours.value, force },
         signal
       );
       if (!signal.aborted) telephonyDiag.value = result;
@@ -265,7 +266,7 @@ watch(
   () => [props.organization.id, activeTab.value, props.refreshTick] as const,
   ([organizationId, tab]) => {
     if (!organizationId) return;
-    void loadTabData(organizationId, tab);
+    void loadTabData(organizationId, tab, Boolean(props.lastRefreshForced));
   },
   { immediate: true }
 );
@@ -335,6 +336,7 @@ onUnmounted(() => {
       :error="telephonyDiagError"
       :window-hours="telephonyWindowHours"
       @change-window="changeTelephonyWindow"
+      @refresh-now="emit('refreshNow')"
       @inspect-conversation="inspectConversationFromTelephony"
     />
     <FlowContainmentTab

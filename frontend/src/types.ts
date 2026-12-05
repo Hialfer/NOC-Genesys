@@ -623,12 +623,42 @@ export interface AffectedAgentTelemetry {
 export interface EdgeMediaHealth {
   edgeId: string;
   edgeName: string;
+  activeSessions: number;
   sessions: number;
   mosAvg: number | null;
   packetLossPercent: number | null;
   transportFailures: number;
   errorDisconnects: number;
   status: ServiceStatus;
+}
+
+export interface TrunkTrafficSummary {
+  trunkId: string;
+  trunkName: string;
+  siteName: string | null;
+  sbcDisplay: string | null;
+  activeInbound: number;
+  activeOutbound: number;
+  activeTotal: number;
+  maxConcurrentCalls: number | null;
+  activeSaturationPercent: number | null;
+  activeTopDnis: string[];
+  inboundCalls: number;
+  outboundCalls: number;
+  totalCalls: number;
+  sharePercent: number | null;
+  mosAvg: number | null;
+  packetLossPercent: number | null;
+  shortDropsCount: number;
+  transportFailures: number;
+  topDnis: string[];
+  attributionMethod:
+    | "Traza SIP (Exacta)"
+    | "Métricas Edge"
+    | "Plan de Numeración"
+    | "Ruta Saliente"
+    | "Única troncal"
+    | "Sin tráfico detectado";
 }
 
 export interface TelephonyIncidentSample {
@@ -674,6 +704,10 @@ export interface TelephonyDiagnosticsResult {
   forbidden: boolean;
   error: string | null;
   note: string;
+  activeVoiceTotal: number;
+  activeVoiceInbound: number;
+  activeVoiceOutbound: number;
+  activeVoiceTruncated: boolean;
   sampledConversations: number;
   totalHits: number | null;
   truncated: boolean;
@@ -682,6 +716,7 @@ export interface TelephonyDiagnosticsResult {
   signaling: SignalingSummary;
   affectedAgents: AffectedAgentTelemetry[];
   edgeMediaHealth: EdgeMediaHealth[];
+  trunkTraffic: TrunkTrafficSummary[];
   incidentSamples: TelephonyIncidentSample[];
   isolation: TelephonyIsolationResult;
 }

@@ -10,7 +10,7 @@ export function useNocDashboard() {
   const organizations = ref<Organization[]>([]);
   const selectedOrganizationId = ref("");
   const snapshot = ref<MonitoringSnapshot | null>(null);
-  const globalView = ref(false);
+  const globalView = ref(true);
   const wallboardCards = ref<WallboardCard[]>([]);
   const search = ref("");
   const selectedRegion = ref("");
@@ -22,6 +22,7 @@ export function useNocDashboard() {
   const errorMessage = ref("");
   const acknowledgedAlertIds = ref<Set<string>>(new Set());
   const refreshTick = ref(0);
+  const lastRefreshForced = ref(false);
 
   let refreshTimer: ReturnType<typeof setInterval> | undefined;
   let snapshotController: AbortController | null = null;
@@ -50,7 +51,10 @@ export function useNocDashboard() {
     errorMessage.value = "";
     try {
       organizations.value = await fetchOrganizations();
-      if (!organizations.value.some((organization) => organization.id === selectedOrganizationId.value)) {
+      if (selectedOrganizationId.value && !organizations.value.some((organization) => organization.id === selectedOrganizationId.value)) {
+        selectedOrganizationId.value = "";
+      }
+      if (!globalView.value && !selectedOrganizationId.value) {
         selectedOrganizationId.value = organizations.value[0]?.id ?? "";
       }
     } catch (error) {
@@ -83,7 +87,7 @@ export function useNocDashboard() {
     }
   }
 
-  async function loadSnapshot(): Promise<void> {
+  async function loadSnapshot(force = false): Promise<void> {
     const organizationId = selectedOrganizationId.value;
     snapshotController?.abort();
 
@@ -104,7 +108,7 @@ export function useNocDashboard() {
     errorMessage.value = "";
 
     try {
-      const nextSnapshot = await fetchMonitoring(organizationId, controller.signal);
+      const nextSnapshot = await fetchMonitoring(organizationId, force, controller.signal);
       if (controller.signal.aborted) return;
       snapshot.value = nextSnapshot;
       acknowledgedAlertIds.value = new Set(
@@ -112,6 +116,7 @@ export function useNocDashboard() {
           nextSnapshot.alerts.some((alert) => alert.id === id)
         )
       );
+      lastRefreshForced.value = force;
       refreshTick.value++;
     } catch (error) {
       if (isAbortError(error)) return;
@@ -156,10 +161,14 @@ export function useNocDashboard() {
     void loadSnapshot();
     configureRefresh();
   });
-  watch([refreshSeconds, isPaused, globalView], configureRefresh);
-  watch(globalView, (active) => {
-    if (active) void loadWallboard();
-  });
+  watch([refreshSeconds, isPaused, globalView], configureRefresh, { immediate: true });
+  watch(
+    globalView,
+    (active) => {
+      if (active) void loadWallboard();
+    },
+    { immediate: true }
+  );
 
   onMounted(() => void loadOrganizations());
   onUnmounted(() => {
@@ -187,6 +196,7 @@ export function useNocDashboard() {
     errorMessage,
     activeAlerts,
     refreshTick,
+    lastRefreshForced,
     loadOrganizations,
     loadSnapshot,
     loadWallboard,

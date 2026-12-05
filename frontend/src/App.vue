@@ -26,6 +26,7 @@ const {
   errorMessage,
   activeAlerts,
   refreshTick,
+  lastRefreshForced,
   globalView,
   wallboardCards,
   loadOrganizations,
@@ -47,6 +48,17 @@ const {
 } = wallboard;
 
 const apiTokenInput = ref("");
+const openAlertsTick = ref(0);
+
+function handleNotificationClick(): void {
+  if (!globalView.value && selectedOrganization.value) {
+    openAlertsTick.value++;
+    return;
+  }
+  globalView.value = true;
+  filterBy.value = "alerts";
+  sortBy.value = "alerts";
+}
 const requiresToken = computed(() =>
   errorMessage.value.toLocaleLowerCase().includes("token de acceso")
 );
@@ -113,7 +125,10 @@ const sidebarStatuses = computed(() => {
       :loading="isLoadingOrganizations"
       :alert-counts="sidebarAlertCounts"
       :status-by-organization="sidebarStatuses"
-      @update:selected-id="selectedOrganizationId = $event"
+      @update:selected-id="
+        selectedOrganizationId = $event;
+        globalView = false;
+      "
       @update:search="search = $event"
       @update:selected-region="selectedRegion = $event"
     />
@@ -147,11 +162,15 @@ const sidebarStatuses = computed(() => {
             class="icon-button refresh-button"
             title="Actualizar ahora"
             :disabled="globalView ? isLoadingWallboard : isLoadingSnapshot || !selectedOrganizationId"
-            @click="globalView ? loadWallboard(true) : loadSnapshot()"
+            @click="globalView ? loadWallboard(true) : loadSnapshot(true)"
           >
             <RefreshCw :size="16" />
           </button>
-          <button class="notification-button" title="Alertas activas" @click="globalView = true">
+          <button
+            class="notification-button"
+            :title="globalView || !selectedOrganization ? 'Filtrar organizaciones con alertas' : 'Ir a pestaña Alertas'"
+            @click="handleNotificationClick"
+          >
             <Bell :size="16" />
             <span v-if="globalView ? globalAlertCount : activeAlerts.length">{{
               globalView ? globalAlertCount : activeAlerts.length
@@ -185,7 +204,11 @@ const sidebarStatuses = computed(() => {
           />
           <button @click="submitApiToken">Autenticar</button>
         </template>
-        <button v-else @click="selectedOrganizationId ? loadSnapshot() : loadOrganizations()" aria-label="Reintentar">
+        <button
+          v-else
+          @click="globalView ? loadWallboard(true) : selectedOrganizationId ? loadSnapshot(true) : loadOrganizations()"
+          aria-label="Reintentar"
+        >
           Reintentar
         </button>
       </div>
@@ -207,7 +230,12 @@ const sidebarStatuses = computed(() => {
           selectedOrganizationId = $event;
           globalView = false;
         "
-        @close-global="globalView = false"
+        @close-global="
+          if (!selectedOrganizationId && organizations.length) {
+            selectedOrganizationId = organizations[0].id;
+          }
+          globalView = false;
+        "
       />
       <DashboardView
         v-else-if="selectedOrganization"
@@ -216,7 +244,10 @@ const sidebarStatuses = computed(() => {
         :active-alerts="activeAlerts"
         :loading="isLoadingSnapshot"
         :refresh-tick="refreshTick"
+        :last-refresh-forced="lastRefreshForced"
+        :open-alerts-tick="openAlertsTick"
         @acknowledge="acknowledgeAlert"
+        @refresh-now="loadSnapshot(true)"
       />
       <div v-else class="welcome-state">
         <div class="welcome-grid"></div>

@@ -1,4 +1,5 @@
 import type {
+  AuditQueryResult,
   CertificateAuthority,
   ConversationDiagnosis,
   DataActionsData,
@@ -7,6 +8,7 @@ import type {
   Organization,
   RunbooksData,
   SrtpCipherTrunk,
+  TelephonyDiagnosticsResult,
   WallboardCard
 } from "./types";
 
@@ -62,10 +64,11 @@ export async function fetchWallboard(force = false, signal?: AbortSignal): Promi
 
 export async function fetchMonitoring(
   organizationId: string,
+  force = false,
   signal?: AbortSignal
 ): Promise<MonitoringSnapshot> {
   const result = await request<{ data: MonitoringSnapshot }>(
-    `/api/organizaciones/${encodeURIComponent(organizationId)}/monitoreo`,
+    `/api/organizaciones/${encodeURIComponent(organizationId)}/monitoreo${force ? "?force=1" : ""}`,
     signal
   );
   return result.data;
@@ -138,6 +141,36 @@ export async function diagnoseConversation(
 ): Promise<ConversationDiagnosis> {
   const result = await request<{ data: ConversationDiagnosis }>(
     `/api/organizaciones/${encodeURIComponent(organizationId)}/diagnostico?conversationId=${encodeURIComponent(conversationId)}`,
+    signal
+  );
+  return result.data;
+}
+
+export async function fetchOrganizationAudit(
+  organizationId: string,
+  options?: { startDate?: string; endDate?: string; pageSize?: number },
+  signal?: AbortSignal
+): Promise<AuditQueryResult> {
+  const params = new URLSearchParams({ organizationId });
+  if (options?.startDate) params.set("startDate", options.startDate);
+  if (options?.endDate) params.set("endDate", options.endDate);
+  if (options?.pageSize) params.set("pageSize", String(options.pageSize));
+
+  const result = await request<{ data: AuditQueryResult }>(`/api/audit?${params.toString()}`, signal);
+  return result.data;
+}
+
+export async function fetchTelephonyDiagnostics(
+  organizationId: string,
+  options?: { windowHours?: number; force?: boolean },
+  signal?: AbortSignal
+): Promise<TelephonyDiagnosticsResult> {
+  const params = new URLSearchParams({ organizationId });
+  if (options?.windowHours) params.set("windowHours", String(options.windowHours));
+  if (options?.force) params.set("force", "1");
+
+  const result = await request<{ data: TelephonyDiagnosticsResult }>(
+    `/api/telephony-diagnostics?${params.toString()}`,
     signal
   );
   return result.data;

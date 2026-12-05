@@ -1,3 +1,5 @@
+import type { RecentChange } from "../services/genesys-audit-service.js";
+
 export type ServiceStatus = "Operativo" | "Degradado" | "Crítico" | "Sin datos";
 
 export interface MonitoringSnapshot {
@@ -90,7 +92,15 @@ export interface MonitoringSnapshot {
       prioritizedSrtpCipherSuites?: string[];
       source: "Genesys Cloud";
     }>;
-    edges: Array<{ name: string; status: ServiceStatus; region: string }>;
+    edges: Array<{
+      id?: string;
+      name: string;
+      status: ServiceStatus;
+      region: string;
+      onlineStatus?: string | null;
+      statusCode?: string | null;
+      architecture?: "Edge" | "BYOC Cloud Site";
+    }>;
   };
   integrations: {
     services: Array<{
@@ -116,12 +126,6 @@ export interface MonitoringSnapshot {
     component: string;
     message: string;
   }>;
-  recentChanges: Array<{
-    id: string;
-    time: string | null;
-    category: "Architect" | "Call Route" | "Data Table" | "Trunk" | "Edge" | "OAuth" | "Otro";
-    action: string;
-    detail: string;
-  }>;
+  recentChanges: RecentChange[];
   recentChangesError: string | null;
 }

@@ -428,7 +428,15 @@ export interface MonitoringSnapshot {
       prioritizedSrtpCipherSuites?: string[];
       source: "Genesys Cloud";
     }>;
-    edges: Array<{ name: string; status: ServiceStatus; region: string }>;
+    edges: Array<{
+      id?: string;
+      name: string;
+      status: ServiceStatus;
+      region: string;
+      onlineStatus?: string | null;
+      statusCode?: string | null;
+      architecture?: "Edge" | "BYOC Cloud Site";
+    }>;
   };
   integrations: {
     services: Array<{
@@ -454,14 +462,62 @@ export interface MonitoringSnapshot {
     component: string;
     message: string;
   }>;
-  recentChanges: Array<{
-    id: string;
-    time: string | null;
-    category: "Architect" | "Call Route" | "Data Table" | "Trunk" | "Edge" | "OAuth" | "Otro";
-    action: string;
-    detail: string;
-  }>;
+  recentChanges: RecentChange[];
   recentChangesError: string | null;
+}
+
+export type AuditCategory =
+  | "OAuth"
+  | "Seguridad / Roles"
+  | "Architect"
+  | "Call Route"
+  | "Data Table"
+  | "Trunk"
+  | "Edge"
+  | "Integraciones"
+  | "Directorio"
+  | "Contact Center"
+  | "Otro";
+
+export interface AuditPropertyChange {
+  property: string;
+  oldValues: string[];
+  newValues: string[];
+}
+
+export interface RecentChange {
+  id: string;
+  time: string | null;
+  category: AuditCategory;
+  serviceName: string | null;
+  entityType: string | null;
+  action: string;
+  detail: string;
+  actorName: string | null;
+  actorId: string | null;
+  actorEmail: string | null;
+  actorType: "user" | "oauth_client" | "system";
+  clientName: string | null;
+  clientId: string | null;
+  entityName: string | null;
+  entityId: string | null;
+  remoteIp: string | null;
+  status: string | null;
+  securityFlag: "Crítica" | "Advertencia" | "Normal";
+  securityReason: string | null;
+  changesSummary: string | null;
+  propertyChanges: AuditPropertyChange[];
+}
+
+export interface AuditQueryResult {
+  available: boolean;
+  startDate: string;
+  endDate: string;
+  total: number;
+  criticalSecurityCount: number;
+  warningSecurityCount: number;
+  changes: RecentChange[];
+  error: string | null;
 }
 
 export type FlowContainmentMode = "flow_outcomes" | "disconnect_vs_exit";
@@ -511,4 +567,156 @@ export interface FlowContainmentSummary {
   avgFlowSeconds: number;
   alerts: FlowContainmentAlert[];
   flows: FlowContainmentItem[];
+}
+
+export interface LegMediaSummary {
+  label: string;
+  sampleSessions: number;
+  mosAverage: number | null;
+  mosMin: number | null;
+  mosP10: number | null;
+  latencyAvgMs: number | null;
+  latencyP95Ms: number | null;
+  latencyMaxMs: number | null;
+  packetLossPercent: number | null;
+  receivedPackets: number;
+  discardedPackets: number;
+  invalidPackets: number;
+  underrunPackets: number;
+  overrunPackets: number;
+  zeroRtpSessions: number;
+  status: ServiceStatus;
+}
+
+export interface SignalingSummary {
+  totalConversations: number;
+  endedVoiceSessions: number;
+  pddSamples: number;
+  pddAvgMs: number | null;
+  pddP95Ms: number | null;
+  pddStatus: ServiceStatus;
+  connectedCalls: number;
+  shortDropsCount: number;
+  shortDropsPercent: number | null;
+  zeroRtpCallsCount: number;
+  zeroRtpCallsPercent: number | null;
+  transportFailureCount: number;
+  transportFailurePercent: number | null;
+  errorDisconnectCount: number;
+  peerDisconnectCount: number;
+  disconnectBreakdown: Array<{ type: string; count: number; percent: number }>;
+  errorCodes: Array<{ code: string; count: number }>;
+}
+
+export interface AffectedAgentTelemetry {
+  userId: string;
+  name: string;
+  sessions: number;
+  degradedSessions: number;
+  mosAvg: number | null;
+  packetLossPercent: number | null;
+  latencyMaxMs: number | null;
+  transportFailures: number;
+  sampleConversationId: string;
+}
+
+export interface EdgeMediaHealth {
+  edgeId: string;
+  edgeName: string;
+  activeSessions: number;
+  sessions: number;
+  mosAvg: number | null;
+  packetLossPercent: number | null;
+  transportFailures: number;
+  errorDisconnects: number;
+  status: ServiceStatus;
+}
+
+export interface TrunkTrafficSummary {
+  trunkId: string;
+  trunkName: string;
+  siteName: string | null;
+  sbcDisplay: string | null;
+  activeInbound: number;
+  activeOutbound: number;
+  activeTotal: number;
+  maxConcurrentCalls: number | null;
+  activeSaturationPercent: number | null;
+  activeTopDnis: string[];
+  inboundCalls: number;
+  outboundCalls: number;
+  totalCalls: number;
+  sharePercent: number | null;
+  mosAvg: number | null;
+  packetLossPercent: number | null;
+  shortDropsCount: number;
+  transportFailures: number;
+  topDnis: string[];
+  attributionMethod:
+    | "Traza SIP (Exacta)"
+    | "Métricas Edge"
+    | "Plan de Numeración"
+    | "Ruta Saliente"
+    | "Única troncal"
+    | "Sin tráfico detectado";
+}
+
+export interface TelephonyIncidentSample {
+  conversationId: string;
+  time: string | null;
+  direction: string | null;
+  leg: "agent" | "external" | "mixed";
+  reason: string;
+  severity: "Crítica" | "Advertencia";
+  mos: number | null;
+  latencyMs: number | null;
+  packetLossPercent: number | null;
+  disconnectType: string | null;
+  errorCode: string | null;
+  edgeName: string | null;
+  agentName: string | null;
+}
+
+export type IsolationVerdict =
+  | "HEALTHY"
+  | "AGENT_ISP"
+  | "CARRIER_TRUNK"
+  | "TRANSPORT_FIREWALL_NAT"
+  | "EDGE_INFRA"
+  | "MIXED"
+  | "INSUFFICIENT_DATA";
+
+export interface TelephonyIsolationResult {
+  verdict: IsolationVerdict;
+  severity: ServiceStatus;
+  confidence: "Alta" | "Media" | "Baja";
+  title: string;
+  summary: string;
+  evidence: string[];
+  recommendedActions: string[];
+}
+
+export interface TelephonyDiagnosticsResult {
+  organizationId: string;
+  generatedAt: string;
+  windowHours: number;
+  available: boolean;
+  forbidden: boolean;
+  error: string | null;
+  note: string;
+  activeVoiceTotal: number;
+  activeVoiceInbound: number;
+  activeVoiceOutbound: number;
+  activeVoiceTruncated: boolean;
+  sampledConversations: number;
+  totalHits: number | null;
+  truncated: boolean;
+  agentLeg: LegMediaSummary;
+  externalLeg: LegMediaSummary;
+  signaling: SignalingSummary;
+  affectedAgents: AffectedAgentTelemetry[];
+  edgeMediaHealth: EdgeMediaHealth[];
+  trunkTraffic: TrunkTrafficSummary[];
+  incidentSamples: TelephonyIncidentSample[];
+  isolation: TelephonyIsolationResult;
 }

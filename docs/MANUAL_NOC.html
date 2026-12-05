@@ -1,5 +1,6 @@
 <!DOCTYPE html>
 <html lang="es">
+
 <head>
   <meta charset="UTF-8" />
   <title>Manual de Usuario y KPIs — NOC Multi-Organización</title>
@@ -8,7 +9,11 @@
       size: A4;
       margin: 18mm 16mm 18mm 16mm;
     }
-    * { box-sizing: border-box; }
+
+    * {
+      box-sizing: border-box;
+    }
+
     body {
       font-family: "Segoe UI", Arial, sans-serif;
       color: #102a4f;
@@ -17,11 +22,13 @@
       margin: 0;
       padding: 0;
     }
+
     .cover {
       border-bottom: 3px solid #0b3d94;
       padding-bottom: 14px;
       margin-bottom: 18px;
     }
+
     .eyebrow {
       font-size: 8.5pt;
       font-weight: 700;
@@ -29,21 +36,25 @@
       color: #0b3d94;
       text-transform: uppercase;
     }
+
     h1 {
       font-size: 21pt;
       margin: 4px 0 6px;
       color: #0b2447;
     }
+
     .subtitle {
       color: #526b87;
       font-size: 10.5pt;
       margin: 0;
     }
+
     .meta {
       margin-top: 10px;
       font-size: 9pt;
       color: #526b87;
     }
+
     h2 {
       font-size: 13.5pt;
       color: #0b3d94;
@@ -52,15 +63,28 @@
       margin: 20px 0 10px;
       page-break-after: avoid;
     }
+
     h3 {
       font-size: 11pt;
       color: #102a4f;
       margin: 12px 0 6px;
       page-break-after: avoid;
     }
-    p { margin: 6px 0 8px; }
-    ul, ol { margin: 4px 0 10px; padding-left: 20px; }
-    li { margin-bottom: 3px; }
+
+    p {
+      margin: 6px 0 8px;
+    }
+
+    ul,
+    ol {
+      margin: 4px 0 10px;
+      padding-left: 20px;
+    }
+
+    li {
+      margin-bottom: 3px;
+    }
+
     table {
       width: 100%;
       border-collapse: collapse;
@@ -68,18 +92,25 @@
       font-size: 9.2pt;
       page-break-inside: auto;
     }
-    tr { page-break-inside: avoid; }
-    th, td {
+
+    tr {
+      page-break-inside: avoid;
+    }
+
+    th,
+    td {
       border: 1px solid #d1dbea;
       padding: 6px 8px;
       text-align: left;
       vertical-align: top;
     }
+
     th {
       background: #f0f5fb;
       color: #0b2447;
       font-weight: 700;
     }
+
     code {
       font-family: Consolas, monospace;
       font-size: 8.8pt;
@@ -88,6 +119,7 @@
       border-radius: 3px;
       color: #0b3d94;
     }
+
     .badge {
       display: inline-block;
       padding: 1px 7px;
@@ -95,10 +127,31 @@
       font-size: 8.5pt;
       font-weight: 700;
     }
-    .ok { background: #e5f7f0; color: #0c7c59; border: 1px solid #a8e2cb; }
-    .warn { background: #fef3c7; color: #b45309; border: 1px solid #f5d08a; }
-    .crit { background: #fee2e2; color: #b91c1c; border: 1px solid #fca5a5; }
-    .nodata { background: #eef3f8; color: #476282; border: 1px solid #cbd7e6; }
+
+    .ok {
+      background: #e5f7f0;
+      color: #0c7c59;
+      border: 1px solid #a8e2cb;
+    }
+
+    .warn {
+      background: #fef3c7;
+      color: #b45309;
+      border: 1px solid #f5d08a;
+    }
+
+    .crit {
+      background: #fee2e2;
+      color: #b91c1c;
+      border: 1px solid #fca5a5;
+    }
+
+    .nodata {
+      background: #eef3f8;
+      color: #476282;
+      border: 1px solid #cbd7e6;
+    }
+
     .callout {
       background: #f8fafc;
       border-left: 4px solid #0b3d94;
@@ -106,71 +159,168 @@
       margin: 10px 0;
       font-size: 9.5pt;
     }
-    .page-break { page-break-before: always; }
+
+    .page-break {
+      page-break-before: always;
+    }
   </style>
 </head>
+
 <body>
 
   <div class="cover">
     <div class="eyebrow">GUÍA DE OPERACIÓN Y REFERENCIA DE KPIS</div>
     <h1>Manual de Usuario — NOC Multi-Organización</h1>
     <p class="subtitle">Centro de monitoreo operativo en tiempo real para múltiples organizaciones de Genesys Cloud.</p>
-    <div class="meta"><strong>Última actualización:</strong> 2026-11-29 · <strong>Versión:</strong> 1.1 (incluye Diagrama de Flujo SIP real y Resumen de Integraciones)</div>
+    <div class="meta"><strong>Última actualización:</strong> 2026-12-02 · <strong>Versión:</strong> 1.2 (incluye pestaña
+      dedicada de Auditoría con filtro fecha/hora, identidades reales y alertas de seguridad OAuth)</div>
   </div>
 
   <h2>1. ¿Qué es este aplicativo?</h2>
   <p>
-    El <strong>NOC Multi-Organización</strong> permite supervisar desde una sola pantalla la salud operativa, telefonía SIP, colas, agentes, Data Actions, certificados digitales, seguridad OAuth y trazas de llamadas de todas las organizaciones configuradas en Genesys Cloud.
+    El <strong>NOC Multi-Organización</strong> permite supervisar desde una sola pantalla la salud operativa, telefonía
+    SIP, colas, agentes, Data Actions, certificados digitales, seguridad OAuth y trazas de llamadas de todas las
+    organizaciones configuradas en Genesys Cloud.
   </p>
   <div class="callout">
-    <strong>Importante:</strong> Toda la información se consulta en tiempo real (o con caché breve de 5–15 segundos) directamente desde la API de Genesys Cloud mediante credenciales OAuth (<em>Client Credentials</em>) configuradas en <code>C:\Proyectos\organizaciones</code>.
+    <strong>Importante:</strong> Toda la información se consulta en tiempo real (o con caché breve de 5–15 segundos)
+    directamente desde la API de Genesys Cloud mediante credenciales OAuth (<em>Client Credentials</em>) configuradas en
+    <code>C:\Proyectos\organizaciones</code>.
   </div>
 
   <h2>2. Navegación y Controles Principales</h2>
   <table>
     <thead>
-      <tr><th>Zona / Control</th><th>Para qué sirve</th></tr>
+      <tr>
+        <th>Zona / Control</th>
+        <th>Para qué sirve</th>
+      </tr>
     </thead>
     <tbody>
-      <tr><td><strong>Panel izquierdo (Organizaciones)</strong></td><td>Lista todas las organizaciones cargadas. Permite buscar por nombre, filtrar por región de Genesys Cloud y ver el indicador de alertas activas por organización.</td></tr>
-      <tr><td><strong>Vista Global (Wallboard)</strong></td><td>Muestra tarjetas comparativas de todas las organizaciones simultáneamente para detectar rápido cuál tiene incidentes.</td></tr>
-      <tr><td><strong>Selector de refresco (5s – 60s)</strong></td><td>Define cada cuántos segundos se actualiza automáticamente la organización seleccionada o el Wallboard.</td></tr>
-      <tr><td><strong>Pausar / Reanudar</strong></td><td>Detiene o reactiva las consultas automáticas periódicas sin perder los datos mostrados en pantalla.</td></tr>
-      <tr><td><strong>Actualizar</strong></td><td>Fuerza una consulta inmediata a Genesys Cloud.</td></tr>
-      <tr><td><strong>Desconectar</strong></td><td>Limpia la vista actual y detiene el monitoreo activo de la organización seleccionada.</td></tr>
+      <tr>
+        <td><strong>Panel izquierdo (Organizaciones)</strong></td>
+        <td>Lista todas las organizaciones cargadas. Permite buscar por nombre, filtrar por región de Genesys Cloud y
+          ver el indicador de alertas activas por organización.</td>
+      </tr>
+      <tr>
+        <td><strong>Vista Global (Centro de operaciones)</strong></td>
+        <td>Es la vista principal por defecto al iniciar el aplicativo. Muestra tarjetas comparativas de todas las
+          organizaciones simultáneamente para detectar rápido cuál tiene incidentes.</td>
+      </tr>
+      <tr>
+        <td><strong>Selector de refresco (5s – 60s)</strong></td>
+        <td>Define cada cuántos segundos se actualiza automáticamente la organización seleccionada o el Wallboard.</td>
+      </tr>
+      <tr>
+        <td><strong>Pausar / Reanudar</strong></td>
+        <td>Detiene o reactiva las consultas automáticas periódicas sin perder los datos mostrados en pantalla.</td>
+      </tr>
+      <tr>
+        <td><strong>Actualizar</strong></td>
+        <td>Fuerza una consulta inmediata a Genesys Cloud.</td>
+      </tr>
+      <tr>
+        <td><strong>Desconectar</strong></td>
+        <td>Limpia la vista actual y detiene el monitoreo activo de la organización seleccionada.</td>
+      </tr>
     </tbody>
   </table>
 
   <h2>3. Estados Generales e Indicadores</h2>
   <table>
     <thead>
-      <tr><th>Estado</th><th>Significado y cuándo aparece</th></tr>
+      <tr>
+        <th>Estado</th>
+        <th>Significado y cuándo aparece</th>
+      </tr>
     </thead>
     <tbody>
-      <tr><td><span class="badge ok">Operativo</span></td><td>Todos los servicios consultados (presencia, analítica, troncales, Edges/Sites) responden con normalidad y sin saturación ni caídas.</td></tr>
-      <tr><td><span class="badge warn">Degradado</span></td><td>Existe alguna condición de advertencia: troncal deshabilitada o con uso ≥ 80%, Edge degradado, llamadas esperando sin agentes disponibles, EWT ≥ 120 s o ≥ 10 llamadas en espera.</td></tr>
-      <tr><td><span class="badge crit">Crítico</span></td><td>Falla severa: troncal externa desconectada/fuera de servicio o con uso ≥ 95%, o Edge en estado <code>OFFLINE</code> / <code>ERROR</code>.</td></tr>
-      <tr><td><span class="badge nodata">Sin datos</span></td><td>No hay credenciales OAuth válidas, falló la autenticación (HTTP 401), o ningún módulo devolvió información.</td></tr>
+      <tr>
+        <td><span class="badge ok">Operativo</span></td>
+        <td>Todos los servicios consultados (presencia, analítica, troncales, Edges/Sites) responden con normalidad y
+          sin saturación ni caídas.</td>
+      </tr>
+      <tr>
+        <td><span class="badge warn">Degradado</span></td>
+        <td>Existe alguna condición de advertencia: troncal deshabilitada o con uso ≥ 80%, Edge degradado, llamadas
+          esperando sin agentes disponibles, EWT ≥ 120 s o ≥ 10 llamadas en espera.</td>
+      </tr>
+      <tr>
+        <td><span class="badge crit">Crítico</span></td>
+        <td>Falla severa: troncal externa desconectada/fuera de servicio o con uso ≥ 95%, o Edge en estado
+          <code>OFFLINE</code> / <code>ERROR</code>.
+        </td>
+      </tr>
+      <tr>
+        <td><span class="badge nodata">Sin datos</span></td>
+        <td>No hay credenciales OAuth válidas, falló la autenticación (HTTP 401), o ningún módulo devolvió información.
+        </td>
+      </tr>
     </tbody>
   </table>
   <p>
-    <strong>¿Qué significa "Sin permisos" (HTTP 403) frente a "Sin datos"?</strong> <strong>Sin permisos</strong> indica que el cliente OAuth está autenticado correctamente, pero no tiene asignado el rol/permiso en Genesys Cloud para consultar ese recurso específico (colas, telefonía, analítica, Data Actions o certificados). <strong>Sin datos</strong> indica que no existen registros/muestras disponibles en la ventana consultada (por ejemplo, sin llamadas con métricas MOS) o que falló la consulta.
+    <strong>¿Qué significa "Sin permisos" (HTTP 403) frente a "Sin datos"?</strong> <strong>Sin permisos</strong> indica
+    que el cliente OAuth está autenticado correctamente, pero no tiene asignado el rol/permiso en Genesys Cloud para
+    consultar ese recurso específico (colas, telefonía, analítica, Data Actions o certificados). <strong>Sin
+      datos</strong> indica que no existen registros/muestras disponibles en la ventana consultada (por ejemplo, sin
+    llamadas con métricas MOS) o que falló la consulta.
   </p>
 
-  <h2>4. Vista Global (Wallboard)</h2>
-  <p>Reúne todas las organizaciones en un tablero consolidado tipo NOC, con barra de totales globales y tarjetas detalladas ordenadas por prioridad: primero <strong>Crítico</strong>, luego <strong>Sin datos</strong>, <strong>Degradado</strong> y <strong>Operativo</strong>.</p>
+  <h2>4. Vista Global (Centro de operaciones / Wallboard)</h2>
+  <p>Es la <strong>vista principal por defecto</strong> al abrir el aplicativo. Reúne todas las organizaciones en un
+    tablero consolidado tipo NOC, con barra de totales globales y tarjetas detalladas ordenadas por prioridad: primero
+    <strong>Crítico</strong>, luego <strong>Sin datos</strong>, <strong>Degradado</strong> y <strong>Operativo</strong>.
+    Al hacer clic en cualquier organización (desde el panel izquierdo o desde su tarjeta), se abre su tablero
+    individual.
+  </p>
   <table>
     <thead>
-      <tr><th>KPI / Elemento</th><th>Descripción</th></tr>
+      <tr>
+        <th>KPI / Elemento</th>
+        <th>Descripción</th>
+      </tr>
     </thead>
     <tbody>
-      <tr><td><strong>Barra de totales globales</strong></td><td>Suma en tiempo real de organizaciones (operativas/degradadas/críticas), llamadas en espera, tráfico 24h (ofrecidas/atendidas/abandonadas), agentes conectados y alertas activas/críticas.</td></tr>
-      <tr><td><strong>Gráficos circulares y de barras globales</strong></td><td>Panel visual con gráfico circular de <strong>Distribución de agentes</strong>, gráfico circular de <strong>Estado de organizaciones</strong> y gráfico de <strong>Barras comparativas</strong> de SLA % y tráfico 24h (Atendidas vs Abandonadas) por organización.</td></tr>
-      <tr><td><strong>Estado general y alertas</strong></td><td>Salud global calculada con base en troncales, Edges, colas y autenticación OAuth, junto al contador de alertas activas.</td></tr>
-      <tr><td><strong>Gráficos y KPIs por cliente</strong></td><td>Cada tarjeta incluye anillo circular de <strong>SLA %</strong>, gráfico circular de <strong>Agentes</strong>, barra de <strong>Tráfico 24h de voz</strong> (Atendidas vs Abandonadas) y KPIs de voz de <strong>En espera</strong>, <strong>Mayor espera</strong>, <strong>ASA</strong>, <strong>AHT</strong>, <strong>Activas</strong> y <strong>MOS</strong>.</td></tr>
-      <tr><td><strong>Salud de infraestructura y API</strong></td><td>Resumen de <strong>Troncales SIP externas</strong> operativas/total, <strong>Edges</strong> operativos/total (muestra <em>Sin perm.</em> si el cliente OAuth no tiene permiso de telefonía) y errores HTTP <strong>429 / 5xx</strong>.</td></tr>
-      <tr><td><strong>Top colas críticas</strong></td><td>Tabla compacta con las 3 colas de mayor demanda o menor SLA: interacciones en espera, espera máxima, agentes disponibles/en llamada y SLA %.</td></tr>
-      <tr><td><strong>Filtros / Orden</strong></td><td>Permite filtrar por estado o región, y ordenar por severidad, alertas o nombre.</td></tr>
+      <tr>
+        <td><strong>Barra de totales globales</strong></td>
+        <td>Suma en tiempo real de organizaciones (operativas/degradadas/críticas), llamadas en espera, tráfico 24h
+          (ofrecidas/atendidas/abandonadas), agentes conectados y alertas activas/críticas.</td>
+      </tr>
+      <tr>
+        <td><strong>Gráficos circulares y de barras globales</strong></td>
+        <td>Panel visual con gráfico circular de <strong>Distribución de agentes</strong>, gráfico circular de
+          <strong>Estado de organizaciones</strong> y gráfico de <strong>Barras comparativas</strong> de SLA % y tráfico
+          24h (Atendidas vs Abandonadas) por organización.
+        </td>
+      </tr>
+      <tr>
+        <td><strong>Estado general y alertas</strong></td>
+        <td>Salud global calculada con base en troncales, Edges, colas y autenticación OAuth, junto al contador de
+          alertas activas.</td>
+      </tr>
+      <tr>
+        <td><strong>Gráficos y KPIs por cliente</strong></td>
+        <td>Cada tarjeta incluye anillo circular de <strong>SLA %</strong>, gráfico circular de
+          <strong>Agentes</strong>, barra de <strong>Tráfico 24h de voz</strong> (Atendidas vs Abandonadas) y KPIs de
+          voz de <strong>En espera</strong>, <strong>Mayor espera</strong>, <strong>ASA</strong>, <strong>AHT</strong>,
+          <strong>Activas</strong> y <strong>MOS</strong>.
+        </td>
+      </tr>
+      <tr>
+        <td><strong>Salud de infraestructura y API</strong></td>
+        <td>Resumen de <strong>Troncales SIP externas</strong> operativas/total, <strong>Edges</strong> operativos/total
+          (muestra <em>Sin perm.</em> si el cliente OAuth no tiene permiso de telefonía) y errores HTTP <strong>429 /
+            5xx</strong>.</td>
+      </tr>
+      <tr>
+        <td><strong>Top colas críticas</strong></td>
+        <td>Tabla compacta con las 3 colas de mayor demanda o menor SLA: interacciones en espera, espera máxima, agentes
+          disponibles/en llamada y SLA %.</td>
+      </tr>
+      <tr>
+        <td><strong>Filtros / Orden</strong></td>
+        <td>Permite filtrar por estado o región, y ordenar por severidad, alertas o nombre.</td>
+      </tr>
     </tbody>
   </table>
 
@@ -180,82 +330,278 @@
   <p>Vista ejecutiva en tiempo real de la operación de Contact Center de la organización seleccionada.</p>
   <table>
     <thead>
-      <tr><th>KPI / Bloque</th><th>Qué mide y cómo interpretarlo</th></tr>
+      <tr>
+        <th>KPI / Bloque</th>
+        <th>Qué mide y cómo interpretarlo</th>
+      </tr>
     </thead>
     <tbody>
-      <tr><td><strong>Llamadas en espera</strong></td><td>Llamadas de voz actualmente en cola esperando ser atendidas por un agente.</td></tr>
-      <tr><td><strong>Espera máxima actual (EWT)</strong></td><td>Tiempo que lleva esperando la llamada más antigua en cola en este instante. Si supera 120 s activa estado <em>Degradado</em>.</td></tr>
-      <tr><td><strong>Entrantes activas</strong></td><td>Llamadas de voz entrantes en curso en este momento (calculado sobre conversaciones abiertas de las últimas 2 horas).</td></tr>
-      <tr><td><strong>Salientes activas</strong></td><td>Llamadas de voz salientes en curso en este momento.</td></tr>
-      <tr><td><strong>Nivel de servicio (% SLA)</strong></td><td>Porcentaje de interacciones de voz atendidas dentro del umbral objetivo de la cola en las últimas 24 horas (<code>oServiceLevel</code>).</td></tr>
-      <tr><td><strong>Agentes activos</strong></td><td>Total de agentes con estado activo (Disponibles + En llamada + En pausa + ACW) y desglose por barra de colores.</td></tr>
-      <tr><td><strong>Estado de agentes</strong></td><td><strong>Disponibles</strong> (<code>IDLE</code>), <strong>En llamada</strong> (<code>INTERACTING/COMMUNICATING</code>), <strong>En pausa</strong> (Meal/Break/Away) y <strong>ACW</strong> (trabajo post-llamada).</td></tr>
-      <tr><td><strong>Salud de la plataforma</strong></td><td>Anillo visual con el % SLA, badge de estado general y conteo de alertas sin revisar.</td></tr>
-      <tr><td><strong>Colas críticas</strong></td><td>Tabla de colas con llamadas esperando o agentes interactuando: muestra Esperando, EWT, SLA % y distribución de agentes.</td></tr>
-      <tr><td><strong>Calidad de audio (Voz)</strong></td><td><strong>MOS promedio</strong> (calidad de voz 1.0–5.0; ideal ≥ 4.0), <strong>Latencia</strong> (ms promedio RTP), <strong>Jitter</strong> (N/D vía API de Genesys) y <strong>Pérdida de paquetes</strong> (% paquetes descartados).</td></tr>
-      <tr><td><strong>Integraciones (Resumen)</strong></td><td>Estado de <strong>Genesys Cloud API</strong>, <strong>Disponibilidad (%)</strong> de las peticiones del NOC, <strong>Latencia API (ms)</strong>, <strong>Req/min</strong> y total de <strong>Errores 429/5xx</strong>.</td></tr>
+      <tr>
+        <td><strong>Llamadas en espera</strong></td>
+        <td>Llamadas de voz actualmente en cola esperando ser atendidas por un agente.</td>
+      </tr>
+      <tr>
+        <td><strong>Espera máxima actual (EWT)</strong></td>
+        <td>Tiempo que lleva esperando la llamada más antigua en cola en este instante. Si supera 120 s activa estado
+          <em>Degradado</em>.
+        </td>
+      </tr>
+      <tr>
+        <td><strong>Entrantes activas</strong></td>
+        <td>Llamadas de voz entrantes en curso en este momento (calculado sobre conversaciones abiertas de las últimas 2
+          horas).</td>
+      </tr>
+      <tr>
+        <td><strong>Salientes activas</strong></td>
+        <td>Llamadas de voz salientes en curso en este momento.</td>
+      </tr>
+      <tr>
+        <td><strong>Nivel de servicio (% SLA)</strong></td>
+        <td>Porcentaje de interacciones de voz atendidas dentro del umbral objetivo de la cola en las últimas 24 horas
+          (<code>oServiceLevel</code>).</td>
+      </tr>
+      <tr>
+        <td><strong>Agentes activos</strong></td>
+        <td>Total de agentes con estado activo (Disponibles + En llamada + En pausa + ACW) y desglose por barra de
+          colores.</td>
+      </tr>
+      <tr>
+        <td><strong>Estado de agentes</strong></td>
+        <td><strong>Disponibles</strong> (<code>IDLE</code>), <strong>En llamada</strong>
+          (<code>INTERACTING/COMMUNICATING</code>), <strong>En pausa</strong> (Meal/Break/Away) y <strong>ACW</strong>
+          (trabajo post-llamada).</td>
+      </tr>
+      <tr>
+        <td><strong>Salud de la plataforma</strong></td>
+        <td>Anillo visual con el % SLA, badge de estado general y conteo de alertas sin revisar.</td>
+      </tr>
+      <tr>
+        <td><strong>Colas críticas</strong></td>
+        <td>Tabla de colas con llamadas esperando o agentes interactuando: muestra Esperando, EWT, SLA % y distribución
+          de agentes.</td>
+      </tr>
+      <tr>
+        <td><strong>Calidad de audio (Voz)</strong></td>
+        <td><strong>MOS promedio</strong> (calidad de voz 1.0–5.0; ideal ≥ 4.0), <strong>Latencia</strong> (ms promedio
+          RTP), <strong>Jitter</strong> (N/D vía API de Genesys) y <strong>Pérdida de paquetes</strong> (% paquetes
+          descartados).</td>
+      </tr>
+      <tr>
+        <td><strong>Integraciones (Resumen)</strong></td>
+        <td>Estado de <strong>Genesys Cloud API</strong>, <strong>Disponibilidad (%)</strong> de las peticiones del NOC,
+          <strong>Latencia API (ms)</strong>, <strong>Req/min</strong> y total de <strong>Errores 429/5xx</strong>.
+        </td>
+      </tr>
     </tbody>
   </table>
 
   <h2>6. Pestaña: Telefonía y red</h2>
-  <p>Supervisa conectividad SIP, capacidad de canales, cifrado SRTP y estado de Edges o Sites.</p>
+  <p>Supervisa conectividad SIP, calidad RTP/WebRTC separada por tramo, señalización, capacidad de canales, cifrado SRTP
+    y diagnóstico de aislamiento sin acceso a firewall perimetral.</p>
   <table>
     <thead>
-      <tr><th>KPI / Sección</th><th>Qué mide y umbrales</th></tr>
+      <tr>
+        <th>KPI / Sección</th>
+        <th>Qué mide y umbrales</th>
+      </tr>
     </thead>
     <tbody>
-      <tr><td><strong>Entrantes / Salientes activas</strong></td><td>Llamadas activas ahora y acumulado de las últimas 24 horas como detalle inferior.</td></tr>
-      <tr><td><strong>En espera / EWT</strong></td><td>Llamadas en espera y tiempo máximo de espera actual.</td></tr>
-      <tr><td><strong>Troncales externas</strong></td><td>Relación <code>Operativas / Total</code> de troncales externas y llamadas interactuando.</td></tr>
-      <tr><td><strong>Panel de alertas de saturación de troncales</strong></td><td>Se activa automáticamente cuando alguna troncal externa supera el <strong>90% de capacidad</strong>:<br><span class="badge crit">100% — CRÍTICA</span> Saturación total. Ningún canal disponible; las llamadas serán rechazadas.<br><span class="badge crit">≥ 95% — CRÍTICA</span> Capacidad casi agotada. Escalar inmediatamente.<br><span class="badge warn">≥ 90% — ADVERTENCIA</span> Saturación elevada. Monitorear de cerca.<br>Las alertas de flujo (colas sin agentes, ≥ 10 en espera o EWT ≥ 120 s) se muestran en un banner independiente.</td></tr>
-      <tr><td><strong>Troncales SIP externas</strong></td><td>Muestra llamadas entrantes, salientes, total activas, <strong>barra visual de canales</strong> (<code>activas / máximo</code>) y estado. Colores de la barra: verde &lt; 80%, ámbar 80–89%, rojo 90–94%, rojo oscuro ≥ 95%, granate 100%.<br><em>Nota:</em> En organizaciones <strong>BYOC Cloud</strong> sin Edges físicos o sin límite configurado, se muestra la cantidad activa con etiqueta &quot;Sin límite&quot;.</td></tr>
-      <tr><td><strong>Troncales SRTP &amp; Cipher Suites</strong></td><td>Lista todas las troncales (<code>EXTERNAL</code>, <code>EDGE</code>, <code>PHONE</code>), su tipo de transporte, servidores SIP, códecs preferidos, FQDN y suites de cifrado SRTP (indicando si son heredadas o propias).</td></tr>
-      <tr><td><strong>Edges / Sites</strong></td><td>Estado de los Edge Appliances físicos (<code>ONLINE</code> / <code>OFFLINE</code> / <code>WARNING</code>) o de los Sites telefónicos en arquitectura Cloud.</td></tr>
+      <tr>
+        <td><strong>Diagnóstico de aislamiento (Sin firewall)</strong></td>
+        <td>Correlaciona automáticamente calidad WebRTC/RTP, PDD, desconexiones y troncales (ventana seleccionable de
+          <code>1 h</code>, <code>2 h</code> o <code>6 h</code>) para distinguir si el incidente proviene de:<br>•
+          <strong>Tramo Agente / ISP:</strong> MOS o pérdida degradados solo en agentes mientras el carrier está
+          sano.<br>• <strong>Carrier / Troncal:</strong> degradación externa, PDD &gt; 5 s, <code>qosMismatch</code> o
+          saturación ≥ 90%.<br>• <strong>Transporte / NAT / Firewall UDP:</strong> ráfagas de
+          <code>transportFailure</code> o llamadas conectadas sin paquetes RTP (<code>0 pkts</code>).<br>• <strong>Edge
+            / Infraestructura:</strong> Edges <code>OFFLINE/ERROR</code> o troncales fuera de servicio.
+        </td>
+      </tr>
+      <tr>
+        <td><strong>Tramo Agente vs. Tramo Externo (RTP/WebRTC)</strong></td>
+        <td>Mide por separado <strong>MOS</strong> (<code>≥ 4.0</code> verde · <code>3.6–3.99</code> advertencia ·
+          <code>&lt; 3.6</code> crítico), <strong>Latencia</strong> (<code>≤ 150 ms</code> verde ·
+          <code>151–300 ms</code> advertencia · <code>&gt; 300 ms</code> crítico), <strong>Pérdida RTP</strong>
+          (<code>≤ 1%</code> verde · <code>1–3%</code> advertencia · <code>&gt; 3%</code> crítico), paquetes
+          inválidos/underrun y sesiones sin RTP.
+        </td>
+      </tr>
+      <tr>
+        <td><strong>Señalización, Setup SIP/PDD y Cortes</strong></td>
+        <td>Calcula <strong>Setup SIP / Edge (PDD)</strong> promedio/P95 (<code>≤ 2 s</code> normal · <code>2–4 s</code>
+          advertencia · <code>&gt; 4 s</code> crítico), <code>transportFailure</code>, cortes tempranos
+          (<code>≤ 10 s</code>), llamadas sin RTP y códigos de fallo <code>SIP</code> / <code>Q.850</code>.</td>
+      </tr>
+      <tr>
+        <td><strong>Entrantes / Salientes activas</strong></td>
+        <td>Llamadas activas ahora y acumulado de las últimas 24 horas como detalle inferior.</td>
+      </tr>
+      <tr>
+        <td><strong>En espera / EWT</strong></td>
+        <td>Llamadas en espera y tiempo máximo de espera actual.</td>
+      </tr>
+      <tr>
+        <td><strong>Tráfico por Troncal SIP (En Vivo y Ventana)</strong></td>
+        <td>Muestra en <strong>tiempo real</strong> cuántas llamadas concurrentes activas ahora mismo
+          (<strong>Activas ahora</strong>: entrantes/salientes y % de capacidad) y cuántas llamadas acumuladas en la
+          ventana (<code>1 h / 2 h / 6 h</code>) pasan por cada troncal SIP, junto con su MOS, pérdida RTP y DNIS.
+          Combina métricas nativas de Edge (<code>Métricas Edge</code>), trazas SIP en vivo
+          (<code>/siptraces</code> → <code>Traza SIP (Exacta)</code>), planes de numeración de cada Site
+          (<code>Plan de Numeración</code>) y rutas salientes (<code>outboundroutes</code> → <code>Ruta Saliente</code>),
+          permitiendo visibilidad en vivo incluso en arquitecturas <strong>BYOC Cloud</strong> sin Edges físicos.
+        </td>
+      </tr>
+      <tr>
+        <td><strong>Troncales externas y alertas QoS</strong></td>
+        <td>Relación <code>Operativas / Total</code>, llamadas activas ahora por troncal (tanto en Edge físico como en
+          BYOC Cloud), <strong>barra visual de canales</strong> (<code>activas / máximo</code>), transporte/SBC, códecs,
+          discrepancias <code>QoS mismatch</code> y panel automático de saturación (<code>90%</code> / <code>95%</code> /
+          <code>100%</code>).
+        </td>
+      </tr>
+      <tr>
+        <td><strong>Edges / Sites y Salud RTP</strong></td>
+        <td>Estado de los Edge Appliances físicos (<code>ONLINE</code> / <code>OFFLINE</code> / <code>WARNING</code>) o
+          de Sites Cloud (atribuyendo automáticamente las llamadas activas en vivo y el RTP histórico de cada Site),
+          junto con su MOS y pérdida RTP en la ventana consultada.</td>
+      </tr>
+      <tr>
+        <td><strong>Agentes afectados y Llamadas anómalas</strong></td>
+        <td>Lista de agentes y llamadas recientes con degradación RTP o fallo de transporte, con botón directo
+          <strong>Inspeccionar / SIP/PCAP</strong> que abre la traza en la pestaña <strong>Diagnóstico</strong>.
+        </td>
+      </tr>
+      <tr>
+        <td><strong>Troncales SRTP &amp; Cipher Suites</strong></td>
+        <td>Lista todas las troncales (<code>EXTERNAL</code>, <code>EDGE</code>, <code>PHONE</code>) y sus suites de
+          cifrado SRTP (indicando si son heredadas o propias).</td>
+      </tr>
     </tbody>
   </table>
 
   <h2>7. Pestaña: Bots / IVR (Contención vs. Escape)</h2>
-  <p>Monitorea la eficacia de los flujos automatizados (bots e IVR) de Architect, detectando cuándo un bot resuelve el caso de forma autónoma y cuándo transfiere o expulsa llamadas hacia agentes humanos por fallo técnico.</p>
+  <p>Monitorea la eficacia de los flujos automatizados (bots e IVR) de Architect, detectando cuándo un bot resuelve el
+    caso de forma autónoma y cuándo transfiere o expulsa llamadas hacia agentes humanos por fallo técnico.</p>
 
   <h3>7.1 Métricas globales de la pestaña</h3>
   <table>
     <thead>
-      <tr><th>Métrica</th><th>Qué mide y cómo interpretarlo</th></tr>
+      <tr>
+        <th>Métrica</th>
+        <th>Qué mide y cómo interpretarlo</th>
+      </tr>
     </thead>
     <tbody>
-      <tr><td><strong>Tasa de Contención Neta (%)</strong></td><td>Porcentaje de interacciones que el bot resolvió de punta a punta sin intervención humana. Fórmula: <code>(Desconexiones con Outcome SUCCESS / Total entradas al bot nFlow) × 100</code>. Por debajo del 60% en producción suele ser señal de fallo masivo.</td></tr>
-      <tr><td><strong>Escape por Fallo (%)</strong></td><td>Porcentaje de salidas a cola disparadas por error técnico (Data Action failure, timeout, max retries). Cualquier valor &gt; 20% merece revisión inmediata. Fórmula: <code>(Salidas a cola por Error / Total salidas a cola tFlowExit) × 100</code>.</td></tr>
-      <tr><td><strong>Entradas totales al Bot</strong></td><td>Total de ejecuciones de flujo (<code>nFlow</code>) en las últimas 24 horas, sumando todos los flujos de la organización.</td></tr>
-      <tr><td><strong>Duración promedio en flujo</strong></td><td>Tiempo medio que un usuario permanece dentro del bot antes de colgar o salir. Si sube de golpe indica bucles de reintento (<em>retry loops</em>).</td></tr>
+      <tr>
+        <td><strong>Tasa de Contención Neta (%)</strong></td>
+        <td>Porcentaje de interacciones que el bot resolvió de punta a punta sin intervención humana. Fórmula:
+          <code>(Desconexiones con Outcome SUCCESS / Total entradas al bot nFlow) × 100</code>. Por debajo del 60% en
+          producción suele ser señal de fallo masivo.
+        </td>
+      </tr>
+      <tr>
+        <td><strong>Escape por Fallo (%)</strong></td>
+        <td>Porcentaje de salidas a cola disparadas por error técnico (Data Action failure, timeout, max retries).
+          Cualquier valor &gt; 20% merece revisión inmediata. Fórmula:
+          <code>(Salidas a cola por Error / Total salidas a cola tFlowExit) × 100</code>.
+        </td>
+      </tr>
+      <tr>
+        <td><strong>Entradas totales al Bot</strong></td>
+        <td>Total de ejecuciones de flujo (<code>nFlow</code>) en las últimas 24 horas, sumando todos los flujos de la
+          organización.</td>
+      </tr>
+      <tr>
+        <td><strong>Duración promedio en flujo</strong></td>
+        <td>Tiempo medio que un usuario permanece dentro del bot antes de colgar o salir. Si sube de golpe indica bucles
+          de reintento (<em>retry loops</em>).</td>
+      </tr>
     </tbody>
   </table>
 
   <h3>7.2 Taxonomía de salida (4 categorías)</h3>
-  <p>Cada interacción que entra al bot se clasifica en exactamente una de estas cuatro categorías excluyentes. En la tabla de flujos del dashboard, cada categoría se representa con un <strong>indicador de color</strong> para identificarla de forma inmediata:</p>
+  <p>Cada interacción que entra al bot se clasifica en exactamente una de estas cuatro categorías excluyentes. En la
+    tabla de flujos del dashboard, cada categoría se representa con un <strong>indicador de color</strong> para
+    identificarla de forma inmediata:</p>
   <table>
     <thead>
-      <tr><th>Categoría</th><th>Color en dashboard</th><th>Condición técnica en Genesys Cloud</th><th>Interpretación para el NOC</th></tr>
+      <tr>
+        <th>Categoría</th>
+        <th>Color en dashboard</th>
+        <th>Condición técnica en Genesys Cloud</th>
+        <th>Interpretación para el NOC</th>
+      </tr>
     </thead>
     <tbody>
-      <tr><td><strong>↓ Contención Efectiva</strong></td><td><span class="badge ok">● Verde</span></td><td><code>tFlowDisconnect</code> con <code>FlowOutcome = SUCCESS</code></td><td>El bot resolvió el caso de punta a punta. No hubo contacto humano.</td></tr>
-      <tr><td><strong>✕ Abandono en Bot</strong></td><td><span class="badge warn">● Ámbar</span></td><td><code>tFlowDisconnect</code> sin <code>FlowOutcome = SUCCESS</code></td><td>El usuario colgó o cerró el chat a mitad del flujo. Si sube de golpe, revisar latencia de ASR/TTS o prompts muy largos.</td></tr>
-      <tr><td><strong>→ Escape Controlado (Negocio)</strong></td><td><span class="badge" style="background:#eff6ff;color:#1d4ed8;border-color:#bfdbfe;">● Azul</span></td><td><code>tFlowExit</code> hacia cola con motivo de negocio (ej. usuario eligió "Ventas")</td><td>Comportamiento normal esperado por diseño.</td></tr>
-      <tr><td><strong>⚠ Escape por Fallo / Fricción</strong></td><td><span class="badge crit">● Rojo</span></td><td><code>tFlowExit</code> hacia cola disparado por <em>Event Error</em>, <em>Data Action Failure</em> o <em>Max Retries</em></td><td><span class="badge crit">ALERTA CRÍTICA NOC</span>. El bot está expulsando tráfico hacia los agentes.</td></tr>
+      <tr>
+        <td><strong>↓ Contención Efectiva</strong></td>
+        <td><span class="badge ok">● Verde</span></td>
+        <td><code>tFlowDisconnect</code> con <code>FlowOutcome = SUCCESS</code></td>
+        <td>El bot resolvió el caso de punta a punta. No hubo contacto humano.</td>
+      </tr>
+      <tr>
+        <td><strong>✕ Abandono en Bot</strong></td>
+        <td><span class="badge warn">● Ámbar</span></td>
+        <td><code>tFlowDisconnect</code> sin <code>FlowOutcome = SUCCESS</code></td>
+        <td>El usuario colgó o cerró el chat a mitad del flujo. Si sube de golpe, revisar latencia de ASR/TTS o prompts
+          muy largos.</td>
+      </tr>
+      <tr>
+        <td><strong>→ Escape Controlado (Negocio)</strong></td>
+        <td><span class="badge" style="background:#eff6ff;color:#1d4ed8;border-color:#bfdbfe;">● Azul</span></td>
+        <td><code>tFlowExit</code> hacia cola con motivo de negocio (ej. usuario eligió "Ventas")</td>
+        <td>Comportamiento normal esperado por diseño.</td>
+      </tr>
+      <tr>
+        <td><strong>⚠ Escape por Fallo / Fricción</strong></td>
+        <td><span class="badge crit">● Rojo</span></td>
+        <td><code>tFlowExit</code> hacia cola disparado por <em>Event Error</em>, <em>Data Action Failure</em> o <em>Max
+            Retries</em></td>
+        <td><span class="badge crit">ALERTA CRÍTICA NOC</span>. El bot está expulsando tráfico hacia los agentes.</td>
+      </tr>
     </tbody>
   </table>
-  <p>La <strong>leyenda de color</strong> (↓ Contención · ✕ Abandono · → Escape controlado · ⚠ Escape por fallo) aparece en la parte inferior de la tabla de flujos. Cada indicador coloreado en la fila de <em>Entradas</em> muestra el recuento de cada categoría para ese flujo; los que llegan a cero aparecen en gris atenuado para reducir el ruido visual.</p>
+  <p>La <strong>leyenda de color</strong> (↓ Contención · ✕ Abandono · → Escape controlado · ⚠ Escape por fallo) aparece
+    en la parte inferior de la tabla de flujos. Cada indicador coloreado en la fila de <em>Entradas</em> muestra el
+    recuento de cada categoría para ese flujo; los que llegan a cero aparecen en gris atenuado para reducir el ruido
+    visual.</p>
 
   <h3>7.3 Alertas automáticas y patrones de fallo temprano</h3>
-  <p>El NOC evalúa variaciones en ventanas de 1 hora frente a la base de 24 horas para detectar degradaciones antes de que se vean en los KPIs de colas:</p>
+  <p>El NOC evalúa variaciones en ventanas de 1 hora frente a la base de 24 horas para detectar degradaciones antes de
+    que se vean en los KPIs de colas:</p>
   <table>
     <thead>
-      <tr><th>Patrón</th><th>Criterio de disparo</th><th>Causa habitual</th></tr>
+      <tr>
+        <th>Patrón</th>
+        <th>Criterio de disparo</th>
+        <th>Causa habitual</th>
+      </tr>
     </thead>
     <tbody>
-      <tr><td><strong>CAÍDA SÚBITA (SUDDEN_DROP)</strong></td><td>Tasa de contención última hora &lt; tasa 24 h − 15 puntos porcentuales</td><td>Una Data Action del bot (ej. autenticación por cédula, consulta a CRM) empieza a dar timeout. El bot entra en su rama de error y transfiere masivamente a agentes, duplicando el tráfico de cola en minutos.</td></tr>
-      <tr><td><strong>PICO DE ESCAPE POR FALLO</strong></td><td>Escape por fallo ≥ 40% del total de salidas a cola</td><td>El bot está expulsando más de un tercio del tráfico por errores técnicos. Revisar Data Actions y logs de Architect.</td></tr>
-      <tr><td><strong>BUCLE DE REINTENTO (RETRY_LOOP)</strong></td><td>Duración promedio última hora ≥ 1.6× la base y contención baja</td><td>Los usuarios están atrapados en un menú o validación que no logra avanzar (No Match / No Input acumulados).</td></tr>
-      <tr><td><strong>SIN FLOW OUTCOMES</strong></td><td>Ninguna métrica de <code>nFlowOutcome</code> disponible</td><td>Los flujos de la organización no tienen Flow Outcomes configurados en Architect. El NOC opera en modo aproximación (tFlowDisconnect vs tFlowExit).</td></tr>
+      <tr>
+        <td><strong>CAÍDA SÚBITA (SUDDEN_DROP)</strong></td>
+        <td>Tasa de contención última hora &lt; tasa 24 h − 15 puntos porcentuales</td>
+        <td>Una Data Action del bot (ej. autenticación por cédula, consulta a CRM) empieza a dar timeout. El bot entra
+          en su rama de error y transfiere masivamente a agentes, duplicando el tráfico de cola en minutos.</td>
+      </tr>
+      <tr>
+        <td><strong>PICO DE ESCAPE POR FALLO</strong></td>
+        <td>Escape por fallo ≥ 40% del total de salidas a cola</td>
+        <td>El bot está expulsando más de un tercio del tráfico por errores técnicos. Revisar Data Actions y logs de
+          Architect.</td>
+      </tr>
+      <tr>
+        <td><strong>BUCLE DE REINTENTO (RETRY_LOOP)</strong></td>
+        <td>Duración promedio última hora ≥ 1.6× la base y contención baja</td>
+        <td>Los usuarios están atrapados en un menú o validación que no logra avanzar (No Match / No Input acumulados).
+        </td>
+      </tr>
+      <tr>
+        <td><strong>SIN FLOW OUTCOMES</strong></td>
+        <td>Ninguna métrica de <code>nFlowOutcome</code> disponible</td>
+        <td>Los flujos de la organización no tienen Flow Outcomes configurados en Architect. El NOC opera en modo
+          aproximación (tFlowDisconnect vs tFlowExit).</td>
+      </tr>
     </tbody>
   </table>
 
@@ -263,94 +609,235 @@
   <p>Para que el NOC tenga visibilidad plena, cada flujo de bot debe gestionar explícitamente los Flow Outcomes:</p>
   <ul>
     <li><strong>Initialize Flow Outcome</strong>: Al inicio del flujo.</li>
-    <li><strong>Set Flow Outcome → SUCCESS</strong>: Justo antes de despedirse y desconectar tras cumplir el objetivo.</li>
-    <li><strong>Set Flow Outcome → FAILURE</strong>: En ramas de error técnico, timeouts o límite de reintentos (No Match / No Input).</li>
+    <li><strong>Set Flow Outcome → SUCCESS</strong>: Justo antes de despedirse y desconectar tras cumplir el objetivo.
+    </li>
+    <li><strong>Set Flow Outcome → FAILURE</strong>: En ramas de error técnico, timeouts o límite de reintentos (No
+      Match / No Input).</li>
   </ul>
-  <p><em>Nota:</em> Si la organización no controla el diseño de los flujos de Architect, el NOC aproxima la métrica observando la relación entre <code>tFlowDisconnect</code> (interacciones que terminaron dentro del flujo sin tocar una cola) frente a <code>tFlowExit</code> (interacciones que salieron del flujo hacia enrutamiento ACD). En ese caso, se muestra un aviso informativo en la pestaña.</p>
+  <p><em>Nota:</em> Si la organización no controla el diseño de los flujos de Architect, el NOC aproxima la métrica
+    observando la relación entre <code>tFlowDisconnect</code> (interacciones que terminaron dentro del flujo sin tocar
+    una cola) frente a <code>tFlowExit</code> (interacciones que salieron del flujo hacia enrutamiento ACD). En ese
+    caso, se muestra un aviso informativo en la pestaña.</p>
 
   <h3>7.5 Fórmulas clave</h3>
   <table>
     <thead>
-      <tr><th>Fórmula</th><th>Expresión</th></tr>
+      <tr>
+        <th>Fórmula</th>
+        <th>Expresión</th>
+      </tr>
     </thead>
     <tbody>
-      <tr><td><strong>Tasa de Contención Neta (%)</strong></td><td><code>(Desconexiones con Outcome SUCCESS / Total entradas al Bot nFlow) × 100</code></td></tr>
-      <tr><td><strong>Tasa de Escape por Fallo (%)</strong></td><td><code>(Salidas a Cola por Error / Max Retries / Total salidas a Cola tFlowExit) × 100</code></td></tr>
+      <tr>
+        <td><strong>Tasa de Contención Neta (%)</strong></td>
+        <td><code>(Desconexiones con Outcome SUCCESS / Total entradas al Bot nFlow) × 100</code></td>
+      </tr>
+      <tr>
+        <td><strong>Tasa de Escape por Fallo (%)</strong></td>
+        <td><code>(Salidas a Cola por Error / Max Retries / Total salidas a Cola tFlowExit) × 100</code></td>
+      </tr>
     </tbody>
   </table>
 
   <h3>7.6 Orgs sin permiso de analítica de flujos</h3>
-  <p>Si el cliente OAuth de la organización no tiene el permiso <code>analytics:flowAggregate:view</code>, la pestaña muestra un error descriptivo y no colapsa el dashboard. Las organizaciones afectadas se muestran con mensaje "Sin permisos para consultar analítica de flujos". Contactar al administrador Genesys de esa org para habilitar el permiso en el rol asignado al cliente OAuth del NOC.</p>
+  <p>Si el cliente OAuth de la organización no tiene el permiso <code>analytics:flowAggregate:view</code>, la pestaña
+    muestra un error descriptivo y no colapsa el dashboard. Las organizaciones afectadas se muestran con mensaje "Sin
+    permisos para consultar analítica de flujos". Contactar al administrador Genesys de esa org para habilitar el
+    permiso en el rol asignado al cliente OAuth del NOC.</p>
 
   <div class="page-break"></div>
 
   <h2>8. Pestaña: APIs e integraciones</h2>
-  <p>Analiza el rendimiento diario de Data Actions (desde las 00:00 h), la telemetría HTTP hacia Genesys Cloud y la seguridad de los clientes OAuth.</p>
+  <p>Analiza el rendimiento diario de Data Actions (desde las 00:00 h), la telemetría HTTP hacia Genesys Cloud y la
+    seguridad de los clientes OAuth.</p>
   <table>
     <thead>
-      <tr><th>KPI / Sección</th><th>Qué mide y cómo interpretarlo</th></tr>
+      <tr>
+        <th>KPI / Sección</th>
+        <th>Qué mide y cómo interpretarlo</th>
+      </tr>
     </thead>
     <tbody>
-      <tr><td><strong>Data Actions configuradas</strong></td><td>Total de acciones publicadas en Genesys Cloud para esa organización.</td></tr>
-      <tr><td><strong>Ejecuciones (Hoy)</strong></td><td>Cantidad total de invocaciones ejecutadas hoy (desde las 00:00) y tasa actual de solicitudes del NOC (req/min).</td></tr>
-      <tr><td><strong>Error % (Hoy)</strong></td><td>Porcentaje de ejecuciones fallidas hoy, desglosando total de errores, errores <code>429</code> (rate limit) y <code>5xx</code> (errores de servidor).</td></tr>
-      <tr><td><strong>Latencia P95 / Prom. / P99</strong></td><td>Tiempo de respuesta de las Data Actions: <strong>P95</strong> (el 95% respondió en menos de ese tiempo), <strong>Promedio</strong> y <strong>P99</strong>.</td></tr>
-      <tr><td><strong>Data Actions por categoría</strong></td><td>Tabla desplegable por categoría. Permite filtrar <strong>Solo con fallos</strong> o buscar por nombre. Se marca <span class="badge crit">Crítico</span> si tiene <code>5xx</code>, <code>429</code> o Error % ≥ 5%, y <span class="badge warn">Advertencia</span> si tiene errores &gt; 0 o P95 ≥ 3 s.</td></tr>
-      <tr><td><strong>Salud de plataforma / HTTP</strong></td><td>Estado del token OAuth, vigencia restante, latencia del inventario y conteo de errores <code>429, 500, 502, 503, 504</code> y timeouts observados por el NOC.</td></tr>
-      <tr><td><strong>Clientes OAuth y Riesgo</strong></td><td>Audita clientes OAuth de la organización, mostrando fechas de creación/modificación, <strong>TTL token</strong> (duración máxima configurada por cada emisión de token — nota: la API de Genesys no expone la fecha de emisión del token activo de terceros, por lo que no corresponde a días restantes) y nivel de riesgo:<br>
-        • <span class="badge crit">Crítico</span>: Rol Admin sin restricción de IP, modificado en ≤ 48 h, Grant Implicit (<code>TOKEN</code>) o Redirect URI sin HTTPS.<br>
-        • <span class="badge warn">Advertencia</span>: Modificado en ≤ 7 días, token &gt; 24 h, Client Credentials sin lista de IPs o Admin en todas las divisiones (<code>*</code>).<br>
-        • <span class="badge ok">Seguro</span>: Cumple controles de seguridad.</td></tr>
+      <tr>
+        <td><strong>Data Actions configuradas</strong></td>
+        <td>Total de acciones publicadas en Genesys Cloud para esa organización.</td>
+      </tr>
+      <tr>
+        <td><strong>Ejecuciones (Hoy)</strong></td>
+        <td>Cantidad total de invocaciones ejecutadas hoy (desde las 00:00) y tasa actual de solicitudes del NOC
+          (req/min).</td>
+      </tr>
+      <tr>
+        <td><strong>Error % (Hoy)</strong></td>
+        <td>Porcentaje de ejecuciones fallidas hoy, desglosando total de errores, errores <code>429</code> (rate limit)
+          y <code>5xx</code> (errores de servidor).</td>
+      </tr>
+      <tr>
+        <td><strong>Latencia P95 / Prom. / P99</strong></td>
+        <td>Tiempo de respuesta de las Data Actions: <strong>P95</strong> (el 95% respondió en menos de ese tiempo),
+          <strong>Promedio</strong> y <strong>P99</strong>.
+        </td>
+      </tr>
+      <tr>
+        <td><strong>Data Actions por categoría</strong></td>
+        <td>Tabla desplegable por categoría. Permite filtrar <strong>Solo con fallos</strong> o buscar por nombre. Se
+          marca <span class="badge crit">Crítico</span> si tiene <code>5xx</code>, <code>429</code> o Error % ≥ 5%, y
+          <span class="badge warn">Advertencia</span> si tiene errores &gt; 0 o P95 ≥ 3 s.
+        </td>
+      </tr>
+      <tr>
+        <td><strong>Salud de plataforma / HTTP</strong></td>
+        <td>Estado del token OAuth, vigencia restante, latencia del inventario y conteo de errores
+          <code>429, 500, 502, 503, 504</code> y timeouts observados por el NOC.
+        </td>
+      </tr>
+      <tr>
+        <td><strong>Clientes OAuth y Riesgo</strong></td>
+        <td>Audita clientes OAuth de la organización, mostrando fechas de creación/modificación, <strong>TTL
+            token</strong> (duración máxima configurada por cada emisión de token — nota: la API de Genesys no expone la
+          fecha de emisión del token activo de terceros, por lo que no corresponde a días restantes) y nivel de
+          riesgo:<br>
+          • <span class="badge crit">Crítico</span>: Rol Admin sin restricción de IP, modificado en ≤ 48 h, Grant
+          Implicit (<code>TOKEN</code>) o Redirect URI sin HTTPS.<br>
+          • <span class="badge warn">Advertencia</span>: Modificado en ≤ 7 días, token &gt; 24 h, Client Credentials sin
+          lista de IPs o Admin en todas las divisiones (<code>*</code>).<br>
+          • <span class="badge ok">Seguro</span>: Cumple controles de seguridad.</td>
+      </tr>
     </tbody>
   </table>
 
   <div class="page-break"></div>
 
   <h2>9. Pestaña: Certificados</h2>
-  <p>Supervisa las Autoridades Certificadoras (PKI) configuradas en telefonía de Genesys Cloud para evitar caídas por vencimiento de TLS/SIP.</p>
+  <p>Supervisa las Autoridades Certificadoras (PKI) configuradas en telefonía de Genesys Cloud para evitar caídas por
+    vencimiento de TLS/SIP.</p>
   <table>
     <thead>
-      <tr><th>KPI / Estado</th><th>Criterio</th></tr>
+      <tr>
+        <th>KPI / Estado</th>
+        <th>Criterio</th>
+      </tr>
     </thead>
     <tbody>
-      <tr><td><strong>Total certificados</strong></td><td>Cantidad de certificados registrados en <code>certificateauthorities</code>.</td></tr>
-      <tr><td><span class="badge warn">Advertencia ≤ 20 días</span></td><td>Certificados cuya fecha de expiración está entre <strong>16 y 20 días</strong>.</td></tr>
-      <tr><td><span class="badge crit">Urgentes ≤ 15 días</span></td><td>Certificados a <strong>15 días o menos</strong> de vencer. Requiere renovación inmediata.</td></tr>
-      <tr><td><span class="badge crit">Expirados</span></td><td>Certificados cuya fecha de validez ya venció (días negativos).</td></tr>
+      <tr>
+        <td><strong>Total certificados</strong></td>
+        <td>Cantidad de certificados registrados en <code>certificateauthorities</code>.</td>
+      </tr>
+      <tr>
+        <td><span class="badge warn">Advertencia ≤ 20 días</span></td>
+        <td>Certificados cuya fecha de expiración está entre <strong>16 y 20 días</strong>.</td>
+      </tr>
+      <tr>
+        <td><span class="badge crit">Urgentes ≤ 15 días</span></td>
+        <td>Certificados a <strong>15 días o menos</strong> de vencer. Requiere renovación inmediata.</td>
+      </tr>
+      <tr>
+        <td><span class="badge crit">Expirados</span></td>
+        <td>Certificados cuya fecha de validez ya venció (días negativos).</td>
+      </tr>
     </tbody>
   </table>
 
   <h2>10. Pestaña: Diagnóstico (Conversation ID + Grabación + Flujo SIP Real)</h2>
-  <p>Herramienta de troubleshooting puntual para analizar una llamada específica ingresando su <strong>Conversation ID</strong> (UUID).</p>
+  <p>Herramienta de troubleshooting puntual para analizar una llamada específica ingresando su <strong>Conversation
+      ID</strong> (UUID).</p>
   <table>
     <thead>
-      <tr><th>Bloque</th><th>Información que entrega</th></tr>
+      <tr>
+        <th>Bloque</th>
+        <th>Información que entrega</th>
+      </tr>
     </thead>
     <tbody>
-      <tr><td><strong>Resumen de llamada</strong></td><td>Inicio, Fin, Dirección (<code>inbound</code>/<code>outbound</code>), Duración, Architect Flow ejecutado, Código SIP / motivo de desconexión, Parte que desconectó, Colas involucradas y lista de Participantes.</td></tr>
-      <tr><td><strong>Grabación de la llamada (Audio real)</strong></td><td>Consulta las grabaciones reales de la conversación en Genesys Cloud (<code>/api/v2/conversations/{id}/recordings</code>) en formato MP3:<br>
-        • Muestra estado (<code>AVAILABLE</code>, <code>ARCHIVED</code>, <code>DELETED</code>), tipo de medio, duración, hora de inicio e ID de grabación.<br>
-        • Incluye un <strong>reproductor único sincronizado</strong> que mezcla automáticamente los canales (Cliente/Externo + Agente/Interno) y unifica en una sola reproducción continua todos los tramos de la llamada (si existieran múltiples grabaciones), con barra de progreso, velocidad (1x–2x), volumen y descarga.<br>
-        • Si la grabación está archivada, eliminada, en transcodificación o el cliente OAuth no tiene permiso <code>recording:recording:view</code>, muestra el aviso correspondiente.</td></tr>
-      <tr><td><strong>Análisis completo PCAP y Diagrama de flujo SIP</strong></td><td>Inspecciona automáticamente las trazas SIP reales de Genesys Cloud (<code>/api/v2/telephony/siptraces</code>) junto con métricas RTP/MOS para emitir un diagnóstico clasificado:<br>
-        • <span class="badge crit">Falla</span>: Errores SIP <code>4xx/5xx/6xx</code> (403, 404, 408, 480, 486, 488, 5xx, 603), <code>INVITE</code> sin respuesta, <code>200 OK</code> sin <code>ACK</code> o calidad RTP crítica (MOS &lt; 3.5, latencia &gt; 300 ms o pérdida ≥ 3%).<br>
-        • <span class="badge warn">Anomalía / Advertencia</span>: Retransmisiones SIP repetidas (ej. <code>BYE</code> o <code>INVITE</code> enviado múltiples veces sin <code>200 OK</code>), desafíos <code>401/407</code>, cancelación <code>CANCEL / 487</code>, llamadas conectadas ultra-cortas (≤ 3 s), desvíos <code>181/302</code> o degradación moderada de audio.<br>
-        • <span class="badge ok">Normal</span>: Handshake <code>INVITE → 200 OK → ACK</code> y cierre limpio sin retransmisiones ni errores.<br>
-        • Incluye botones para <strong>Copiar diagnóstico</strong> o <strong>Exportar JSON</strong>, filtro de errores/retransmisiones y diagrama secuencial <strong>ORIGEN / SBC ↔ GENESYS CLOUD</strong> con <strong>IPs origen y destino por paquete</strong>, IPs de nodo SIP / SBC configuradas en troncal, etiqueta <code>RETRANSMISIÓN</code>, <code>Call-ID</code>, <code>CSeq</code>, <code>from → to</code>, <code>R-URI</code> y <code>User-Agent</code>. Si la llamada tiene más de <strong>21 días</strong>, informa el límite de retención SIP de Genesys Cloud manteniendo disponibles las métricas RTP y la línea de tiempo.</td></tr>
-      <tr><td><strong>Métricas de sesión</strong></td><td><strong>MOS mínimo</strong> (calidad perceptual de audio) y <strong>R-Factor mínimo</strong> registrados en la llamada.</td></tr>
-      <tr><td><strong>Línea de tiempo</strong></td><td>Detalle cronológico de cada participante, sus sesiones (ANI, DNIS, proveedor, medio) y segmentos (<code>system</code>, <code>interact</code>, cola, desconexión, wrap-up).</td></tr>
+      <tr>
+        <td><strong>Resumen de llamada</strong></td>
+        <td>Inicio, Fin, Dirección (<code>inbound</code>/<code>outbound</code>), Duración, Architect Flow ejecutado,
+          Código SIP / motivo de desconexión, Parte que desconectó, Colas involucradas y lista de Participantes.</td>
+      </tr>
+      <tr>
+        <td><strong>Grabación de la llamada (Audio real)</strong></td>
+        <td>Consulta las grabaciones reales de la conversación en Genesys Cloud
+          (<code>/api/v2/conversations/{id}/recordings</code>) en formato MP3:<br>
+          • Muestra estado (<code>AVAILABLE</code>, <code>ARCHIVED</code>, <code>DELETED</code>), tipo de medio,
+          duración, hora de inicio e ID de grabación.<br>
+          • Incluye un <strong>reproductor único sincronizado</strong> que mezcla automáticamente los canales
+          (Cliente/Externo + Agente/Interno) y unifica en una sola reproducción continua todos los tramos de la llamada
+          (si existieran múltiples grabaciones), con barra de progreso, velocidad (1x–2x), volumen y descarga.<br>
+          • Si la grabación está archivada, eliminada, en transcodificación o el cliente OAuth no tiene permiso
+          <code>recording:recording:view</code>, muestra el aviso correspondiente.
+        </td>
+      </tr>
+      <tr>
+        <td><strong>Análisis completo PCAP y Diagrama de flujo SIP</strong></td>
+        <td>Inspecciona automáticamente las trazas SIP reales de Genesys Cloud
+          (<code>/api/v2/telephony/siptraces</code>) junto con métricas RTP/MOS para emitir un diagnóstico
+          clasificado:<br>
+          • <span class="badge crit">Falla</span>: Errores SIP <code>4xx/5xx/6xx</code> (403, 404, 408, 480, 486, 488,
+          5xx, 603), <code>INVITE</code> sin respuesta, <code>200 OK</code> sin <code>ACK</code> o calidad RTP crítica
+          (MOS &lt; 3.5, latencia &gt; 300 ms o pérdida ≥ 3%).<br>
+          • <span class="badge warn">Anomalía / Advertencia</span>: Retransmisiones SIP repetidas (ej. <code>BYE</code>
+          o <code>INVITE</code> enviado múltiples veces sin <code>200 OK</code>), desafíos <code>401/407</code>,
+          cancelación <code>CANCEL / 487</code>, llamadas conectadas ultra-cortas (≤ 3 s), desvíos <code>181/302</code>
+          o degradación moderada de audio.<br>
+          • <span class="badge ok">Normal</span>: Handshake <code>INVITE → 200 OK → ACK</code> y cierre limpio sin
+          retransmisiones ni errores.<br>
+          • Incluye botones para <strong>Copiar diagnóstico</strong> o <strong>Exportar JSON</strong>, filtro de
+          errores/retransmisiones y diagrama secuencial <strong>ORIGEN / SBC ↔ GENESYS CLOUD</strong> con <strong>IPs
+            origen y destino por paquete</strong>, IPs de nodo SIP / SBC configuradas en troncal, etiqueta
+          <code>RETRANSMISIÓN</code>, <code>Call-ID</code>, <code>CSeq</code>, <code>from → to</code>,
+          <code>R-URI</code> y <code>User-Agent</code>. Si la llamada tiene más de <strong>21 días</strong>, informa el
+          límite de retención SIP de Genesys Cloud manteniendo disponibles las métricas RTP y la línea de tiempo.
+        </td>
+      </tr>
+      <tr>
+        <td><strong>Métricas de sesión</strong></td>
+        <td><strong>MOS mínimo</strong> (calidad perceptual de audio) y <strong>R-Factor mínimo</strong> registrados en
+          la llamada.</td>
+      </tr>
+      <tr>
+        <td><strong>Línea de tiempo</strong></td>
+        <td>Detalle cronológico de cada participante, sus sesiones (ANI, DNIS, proveedor, medio) y segmentos
+          (<code>system</code>, <code>interact</code>, cola, desconexión, wrap-up).</td>
+      </tr>
     </tbody>
   </table>
 
   <h2>11. Pestaña: Runbooks</h2>
-  <p>Muestra procedimientos operativos estándar (paso a paso ante caídas de troncal, fallos de Data Action o contingencias) y la <strong>Matriz de escalamiento</strong> (contactos técnicos, proveedor SIP, ID de soporte y notas) cargados desde <code>C:\Proyectos\runbooks.json</code>.</p>
+  <p>Muestra procedimientos operativos estándar (paso a paso ante caídas de troncal, fallos de Data Action o
+    contingencias) y la <strong>Matriz de escalamiento</strong> (contactos técnicos, proveedor SIP, ID de soporte y
+    notas) cargados desde <code>C:\Proyectos\runbooks.json</code>.</p>
 
   <h2>12. Pestaña: Alertas</h2>
   <ul>
-    <li><strong>Cambios recientes (Auditoría 24 h):</strong> Registra modificaciones críticas de las últimas 24 horas en Architect, Call Routes, Data Tables, Trunks, Edges y OAuth.</li>
-    <li><strong>Alertas e incidentes:</strong> Consolida alertas automáticas de OAuth, rate limits, certificados próximos a vencer, permisos faltantes, saturación de troncales/colas, Edges caídos, llamadas abandonadas y Data Actions con fallos.</li>
-    <li><strong>Botón "Revisar":</strong> Permite marcar una alerta como atendida localmente (se limpia el contador visual mientras siga activa o hasta que se resuelva).</li>
+    <li><strong>Alertas de seguridad OAuth (Posible Hackeo):</strong> Cuando la auditoría detecta cambios críticos en
+      clientes OAuth (creación/eliminación, rotación de secretos, cambios de roles/scopes o URIs de redirección) o
+      escalación de privilegios, se genera automáticamente una alerta <span class="badge crit">Crítica</span> con botón
+      directo <strong>Ver detalle en Auditoría</strong>.</li>
+    <li><strong>Alertas e incidentes operativos:</strong> Consolida alertas automáticas de OAuth, rate limits,
+      certificados próximos a vencer, permisos faltantes, saturación de troncales/colas, Edges caídos, llamadas
+      abandonadas y Data Actions con fallos.</li>
+    <li><strong>Botón "Revisar":</strong> Permite marcar una alerta como atendida localmente (se limpia el contador
+      visual mientras siga activa o hasta que se resuelva).</li>
+  </ul>
+
+  <h2>13. Pestaña: Auditoría</h2>
+  <p>Sección dedicada a la trazabilidad completa de cambios en Genesys Cloud (separada de Alertas), con resolución de
+    identidades reales y detección temprana de incidentes de seguridad.</p>
+  <ul>
+    <li><strong>Filtro por fecha y hora:</strong> Permite seleccionar fecha y hora exactas (<strong>Desde</strong> /
+      <strong>Hasta</strong>) o usar rangos rápidos (<code>Última 1 h</code>, <code>6 horas</code>,
+      <code>24 horas</code>, <code>7 días</code>).
+    </li>
+    <li><strong>Nombres e IDs reales:</strong> Identifica quién ejecutó cada cambio (nombre completo, correo, ID de
+      usuario, cliente OAuth ejecutor e IP de origen) y qué recurso fue afectado (nombre real e ID del flujo, cliente
+      OAuth, rol, usuario, Data Table, Edge o troncal), con botón rápido para copiar IDs.</li>
+    <li><strong>Detalle de propiedades modificadas:</strong> Muestra el resumen del cambio y los valores anteriores y
+      nuevos (<code>valor anterior → valor nuevo</code>) de cada propiedad editada.</li>
+    <li><strong>Banner y filtro de riesgo OAuth / Seguridad:</strong> Resalta arriba eventos críticos o advertencias
+      (como cambios importantes en OAuth, modificación de roles/permisos o múltiples fallos de autenticación desde una
+      IP) e incluye un filtro dedicado y exportación a <strong>CSV</strong>.</li>
   </ul>
 
 </body>
+
 </html>

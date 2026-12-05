@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="nocBg" x1="8" y1="6" x2="58" y2="58" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0B3D94" />
+      <stop offset="100%" stop-color="#062359" />
+    </linearGradient>
+    <linearGradient id="nocPulse" x1="12" y1="32" x2="52" y2="32" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#60A5FA" />
+      <stop offset="50%" stop-color="#27B5C5" />
+      <stop offset="100%" stop-color="#34D399" />
+    </linearGradient>
+  </defs>
+  <rect x="3" y="3" width="58" height="58" rx="15" fill="url(#nocBg)" />
+  <rect x="3.75" y="3.75" width="56.5" height="56.5" rx="14.25" stroke="#60A5FA" stroke-opacity="0.35" stroke-width="1.5" />
+  <path
+    d="M12 34H20.5L25.5 21L32 44.5L37.8 26.5L42 34H52"
+    stroke="url(#nocPulse)"
+    stroke-width="4.2"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+  <circle cx="49" cy="15" r="4.5" fill="#10B981" stroke="#062359" stroke-width="1.5" />
+</svg>

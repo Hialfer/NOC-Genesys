@@ -33,6 +33,8 @@ export interface WallboardCard {
   abandonedCalls: number;
   inboundCalls: number;
   outboundCalls: number;
+  inboundRealTimeCalls: number | null;
+  outboundRealTimeCalls: number | null;
   agents: {
     available: number;
     onCall: number;
@@ -104,7 +106,7 @@ export async function getWallboardCards(force = false): Promise<{ cards: Wallboa
     const organizations = await listOrganizations({});
     const cards = await mapWithConcurrency(organizations, WALLBOARD_CONCURRENCY, async (organization) => {
       try {
-        const snapshot = await getMonitoringSnapshot(organization.id);
+        const snapshot = await getMonitoringSnapshot(organization.id, { force });
         const topQueues = [...snapshot.criticalQueues]
           .sort((a, b) => b.waiting - a.waiting || (a.slaPercent ?? 101) - (b.slaPercent ?? 101))
           .slice(0, 3)
@@ -140,6 +142,8 @@ export async function getWallboardCards(force = false): Promise<{ cards: Wallboa
           abandonedCalls: snapshot.summary.abandonedCalls,
           inboundCalls: snapshot.summary.inboundCalls,
           outboundCalls: snapshot.summary.outboundCalls,
+          inboundRealTimeCalls: snapshot.summary.inboundRealTimeCalls,
+          outboundRealTimeCalls: snapshot.summary.outboundRealTimeCalls,
           agents: snapshot.summary.agents,
           mosAverage: snapshot.telephony.mosAverage,
           latencyMs: snapshot.telephony.latencyMs,
@@ -192,6 +196,8 @@ export async function getWallboardCards(force = false): Promise<{ cards: Wallboa
           abandonedCalls: 0,
           inboundCalls: 0,
           outboundCalls: 0,
+          inboundRealTimeCalls: null,
+          outboundRealTimeCalls: null,
           agents: { available: 0, onCall: 0, onBreak: 0, acw: 0 },
           mosAverage: null,
           latencyMs: null,

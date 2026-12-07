@@ -289,11 +289,16 @@ async function computeMonitoringSnapshot(organizationId: string): Promise<Monito
       (analytics.packetLossPercent !== null && analytics.packetLossPercent > 1) ||
       (analytics.latencyMs !== null && analytics.latencyMs > 150) ||
       trunkStatuses.some(({ trunk }) => (trunk.qosMismatchCount ?? 0) > 0));
+  const hasDegradedSla =
+    analyticsAvailable &&
+    analytics.serviceLevelDenominator >= 10 &&
+    analytics.serviceLevel !== null &&
+    analytics.serviceLevel < 60;
   const overallStatus: ServiceStatus = authError
     ? "Sin datos"
     : hasCriticalExternalTrunk || hasCriticalEdge
       ? "Crítico"
-      : hasDegradedExternalTrunk || hasInactiveEdge || callFlowSaturated || monitoringDataDegraded || hasCriticalVoiceMedia || hasDegradedVoiceMedia
+      : hasDegradedExternalTrunk || hasInactiveEdge || callFlowSaturated || monitoringDataDegraded || hasCriticalVoiceMedia || hasDegradedVoiceMedia || hasDegradedSla
         ? "Degradado"
         : presenceAvailable || analyticsAvailable || trunksAvailable || edgesAvailable
           ? "Operativo"

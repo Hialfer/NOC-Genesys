@@ -1,7 +1,20 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { Activity, AudioLines, Clock3, Headphones, Network, ShieldCheck, Users } from "@lucide/vue";
-import type { MonitoringSnapshot } from "../../types";
+import {
+  Activity,
+  AlertTriangle,
+  AudioLines,
+  ClipboardList,
+  Clock3,
+  Headphones,
+  Network,
+  PhoneCall,
+  Radio,
+  ShieldAlert,
+  ShieldCheck,
+  Users
+} from "@lucide/vue";
+import type { MonitoringSnapshot, ServiceStatus } from "../../types";
 import { formatWait } from "../../utils/formatters";
 import MetricCard from "../MetricCard.vue";
 import StatusBadge from "../StatusBadge.vue";
@@ -20,6 +33,73 @@ const agentsTotal = computed(() => {
   return agents.available + agents.onCall + agents.onBreak + agents.acw;
 });
 
+const slaTone = computed<"green" | "amber" | "red">(() => {
+  const sla = props.snapshot.summary.slaPercent;
+  if (sla === null) return "green";
+  if (sla >= 80) return "green";
+  if (sla >= 60) return "amber";
+  return "red";
+});
+
+const externalTrunks = computed(() =>
+  props.snapshot.telephony.sipTrunks.filter((t) => t.trunkType === "EXTERNAL")
+);
+const operativeTrunks = computed(() =>
+  externalTrunks.value.filter((t) => t.status === "Operativo").length
+);
+const operativeEdges = computed(() =>
+  props.snapshot.telephony.edges.filter((e) => e.status === "Operativo").length
+);
+const telephonyStatus = computed<ServiceStatus>(() => {
+  if (!props.snapshot.availability.trunks && !props.snapshot.availability.edges) {
+    return props.snapshot.telephony.dataSource === "Sin permisos" ? "Degradado" : "Sin datos";
+  }
+  if (
+    externalTrunks.value.some((t) => t.status === "Crítico") ||
+    props.snapshot.telephony.edges.some((e) => e.status === "Crítico")
+  ) {
+    return "Crítico";
+  }
+  if (
+    externalTrunks.value.some((t) => t.status === "Degradado") ||
+    props.snapshot.telephony.edges.some((e) => e.status === "Degradado") ||
+    (props.snapshot.telephony.mosAverage !== null && props.snapshot.telephony.mosAverage < 4.0)
+  ) {
+    return "Degradado";
+  }
+  return "Operativo";
+});
+
+const certAlerts = computed(() =>
+  props.snapshot.alerts.filter((a) => a.component === "Certificados")
+);
+const certStatus = computed<ServiceStatus>(() => {
+  if (certAlerts.value.some((a) => a.severity === "Crítica")) return "Crítico";
+  if (certAlerts.value.some((a) => a.severity === "Advertencia")) return "Degradado";
+  return "Operativo";
+});
+
+const criticalAuditCount = computed(() =>
+  props.snapshot.recentChanges.filter((c) => c.securityFlag === "Crítica").length
+);
+const warnAuditCount = computed(() =>
+  props.snapshot.recentChanges.filter((c) => c.securityFlag === "Advertencia").length
+);
+const auditStatus = computed<ServiceStatus>(() => {
+  if (!props.snapshot.availability.recentChanges) return "Sin datos";
+  if (criticalAuditCount.value > 0) return "Crítico";
+  if (warnAuditCount.value > 0) return "Degradado";
+  return "Operativo";
+});
+
+const criticalAlertsCount = computed(() =>
+  props.snapshot.alerts.filter((a) => a.severity === "Crítica").length
+);
+const alertsStatus = computed<ServiceStatus>(() => {
+  if (criticalAlertsCount.value > 0) return "Crítico";
+  if (props.activeAlertsCount > 0) return "Degradado";
+  return "Operativo";
+});
 const healthRingStyle = computed(() => {
   const sla = props.snapshot.summary.slaPercent;
   const pct = sla === null ? 0 : Math.min(100, Math.max(0, sla));
@@ -69,7 +149,7 @@ const healthRingStyle = computed(() => {
       :value="snapshot.summary.slaPercent === null ? (snapshot.availability.analyticsForbidden ? 'Sin permisos' : 'Sin datos') : snapshot.summary.slaPercent"
       :unit="snapshot.summary.slaPercent === null ? undefined : '%'"
       :icon="ShieldCheck"
-      tone="green"
+      :tone="slaTone"
     />
     <MetricCard
       label="Agentes activos"
@@ -77,6 +157,65 @@ const healthRingStyle = computed(() => {
       :detail="snapshot.availability.agents ? `${snapshot.summary.agents.available} disponibles` : (snapshot.availability.agentsForbidden ? 'Sin permisos de presencia' : 'Sin datos de presencia')"
       :icon="Users"
     />
+    <MetricCard
+      label="Tráfico 24 h"
+      :value="snapshot.availability.analytics ? (snapshot.summary.offeredCalls ?? 0).toLocaleString() : (snapshot.availability.analyticsForbidden ? 'Sin permisos' : 'Sin datos')"
+      :detail="snapshot.availability.analytics ? `Atend: ${(snapshot.summary.answeredCalls ?? 0).toLocaleString()} · Aband: ${(snapshot.summary.abandonedCalls ?? 0).toLocaleString()}` : 'Sin datos de Analytics 24 h'"
+      :icon="PhoneCall"
+      tone="cyan"
+    />
+    <MetricCard
+      label="ASA / AHT (24 h)"
+      :value="snapshot.summary.averageAnswerSeconds !== null ? formatWait(snapshot.summary.averageAnswerSeconds) : (snapshot.availability.analyticsForbidden ? 'Sin permisos' : 'Sin datos')"
+      :detail="snapshot.summary.averageHandleSeconds !== null ? `AHT promedio: ${formatWait(snapshot.summary.averageHandleSeconds)}` : 'Sin datos de AHT'"
+      :icon="Clock3"
+    />
+  </div>
+
+  <div class="section-title lower-title">
+    <div><span class="eyebrow">VISIÓN CONSOLIDADA</span><h2>Salud por módulo</h2></div>
+  </div>
+  <div class="summary-modules-grid">
+    <button type="button" class="panel summary-module-card" @click="emit('navigate', 'Telefonía y red')">
+      <div class="summary-mod-head">
+        <span class="summary-mod-title"><Radio :size="15" /> Telefonía y red</span>
+        <StatusBadge :status="telephonyStatus" />
+      </div>
+      <strong>{{ snapshot.availability.trunks ? `${operativeTrunks}/${externalTrunks.length} troncales` : (snapshot.telephony.dataSource === 'Sin permisos' ? 'Sin permisos' : 'Sin datos') }}</strong>
+      <small>
+        {{ snapshot.availability.edges ? `${operativeEdges}/${snapshot.telephony.edges.length} Edges/Sites` : "Edges N/D" }}
+        {{ snapshot.telephony.mosAverage !== null ? ` · MOS ${snapshot.telephony.mosAverage}` : "" }}
+      </small>
+    </button>
+
+    <button type="button" class="panel summary-module-card" @click="emit('navigate', 'Certificados')">
+      <div class="summary-mod-head">
+        <span class="summary-mod-title"><ShieldAlert :size="15" /> Certificados</span>
+        <StatusBadge :status="certStatus" />
+      </div>
+      <strong>{{ certAlerts.length === 0 ? "Vigentes" : `${certAlerts.length} con alerta` }}</strong>
+      <small>{{ certAlerts.length === 0 ? "Sin vencimientos próximos" : certAlerts[0]?.message }}</small>
+    </button>
+
+    <button type="button" class="panel summary-module-card" @click="emit('navigate', 'Auditoría')">
+      <div class="summary-mod-head">
+        <span class="summary-mod-title"><ClipboardList :size="15" /> Auditoría 24 h</span>
+        <StatusBadge :status="auditStatus" />
+      </div>
+      <strong>{{ snapshot.availability.recentChanges ? `${snapshot.recentChanges.length} eventos` : "Sin datos" }}</strong>
+      <small>
+        {{ snapshot.availability.recentChanges ? `${criticalAuditCount} críticos · ${warnAuditCount} advertencias` : (snapshot.recentChangesError ?? "Sin permisos de auditoría") }}
+      </small>
+    </button>
+
+    <button type="button" class="panel summary-module-card" @click="emit('navigate', 'Alertas')">
+      <div class="summary-mod-head">
+        <span class="summary-mod-title"><AlertTriangle :size="15" /> Alertas activas</span>
+        <StatusBadge :status="alertsStatus" />
+      </div>
+      <strong>{{ activeAlertsCount }} activas</strong>
+      <small>{{ criticalAlertsCount }} críticas · {{ Math.max(0, activeAlertsCount - criticalAlertsCount) }} advertencias</small>
+    </button>
   </div>
   <div class="content-grid">
     <article class="panel">

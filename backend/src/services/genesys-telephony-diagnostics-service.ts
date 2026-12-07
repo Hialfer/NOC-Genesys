@@ -1733,7 +1733,7 @@ async function resolveTrunkTraffic(params: {
     const cached = routeTrunkCache.get(`${organizationId}|${key}`);
     if (cached && cached.expiresAt > nowMs) {
       routeResolution.set(key, { trunkId: cached.trunkId, method: cached.method });
-    } else if (uncachedGroups.length < 10) {
+    } else if (uncachedGroups.length < 15) {
       uncachedGroups.push([key, entry.samples]);
     }
   }

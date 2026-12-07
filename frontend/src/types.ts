@@ -319,6 +319,8 @@ export interface WallboardCard {
   abandonedCalls: number;
   inboundCalls: number;
   outboundCalls: number;
+  inboundRealTimeCalls: number | null;
+  outboundRealTimeCalls: number | null;
   agents: {
     available: number;
     onCall: number;

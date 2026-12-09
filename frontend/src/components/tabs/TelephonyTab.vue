@@ -366,6 +366,10 @@ function legSummaryCards(leg: LegMediaSummary) {
         <Radio :size="18" />
       </div>
     </div>
+    <div v-if="diagnostics.sipTraceForbidden" class="table-message table-warning" role="status">
+      <strong>Sin permiso OAuth <code>telephony:pcap:view</code> para trazas SIP exactas:</strong>
+      la distribución por troncal se estima mediante Plan de Numeración y Rutas Salientes.
+    </div>
     <div class="data-table tel-trunk-traffic-table">
       <div class="table-head">
         <span>Troncal / Sitio / SBC</span>
@@ -645,22 +649,11 @@ function legSummaryCards(leg: LegMediaSummary) {
         </div>
       </div>
       <div v-else class="data-table byoc-trunk-table">
-        <div class="table-head"><span>Troncal</span><span>Activas ahora</span><span>SBC / Proxy</span><span>Transporte</span><span>Límite / Códecs</span><span>Estado</span></div>
+        <div class="table-head"><span>Troncal</span><span>SBC / Proxy</span><span>Transporte</span><span>Límite / Códecs</span><span>Estado</span></div>
         <div v-for="trunk in externalTrunks" :key="trunk.trunkId || trunk.name" class="table-row">
           <div>
             <strong>{{ trunk.trunkBaseName || trunk.name }}</strong>
             <span class="trunk-state">{{ trunk.terminationFqdn ?? "BYOC Cloud" }}</span>
-          </div>
-          <div class="tel-byoc-live-cell">
-            <template v-if="trunk.trunkId && liveTrunkById.get(trunk.trunkId)">
-              <span class="tel-live-count-pill" :class="{ active: (liveTrunkById.get(trunk.trunkId)?.activeTotal ?? 0) > 0 }">
-                {{ liveTrunkById.get(trunk.trunkId)?.activeTotal ?? 0 }}
-              </span>
-              <span class="trunk-state">
-                {{ liveTrunkById.get(trunk.trunkId)?.activeInbound ?? 0 }}↙ / {{ liveTrunkById.get(trunk.trunkId)?.activeOutbound ?? 0 }}↗
-              </span>
-            </template>
-            <span v-else class="cipher-empty">—</span>
           </div>
           <span class="monospace">{{ trunk.sipServers?.length ? trunk.sipServers.join(", ") : "—" }}</span>
           <span><span v-if="trunk.transport" class="cipher-chip">{{ trunk.transport }}</span><span v-else class="cipher-empty">—</span></span>
@@ -670,9 +663,6 @@ function legSummaryCards(leg: LegMediaSummary) {
             <span v-if="(trunk.qosMismatchCount ?? 0) > 0" class="tel-qos-pill">QoS: {{ trunk.qosMismatchCount }}</span>
           </div>
           <StatusBadge :status="trunk.status" />
-        </div>
-        <div class="table-message">
-          Organización BYOC Cloud sin Edges dedicados: el conteo en vivo por troncal ({{ snapshot.summary.inboundRealTimeCalls ?? "—" }} entr. / {{ snapshot.summary.outboundRealTimeCalls ?? "—" }} sal.) se calcula vía Traza SIP, Plan de Numeración y Rutas Salientes.
         </div>
       </div>
     </article>

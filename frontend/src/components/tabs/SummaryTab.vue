@@ -185,6 +185,8 @@ const healthRingStyle = computed(() => {
       <small>
         {{ snapshot.availability.edges ? `${operativeEdges}/${snapshot.telephony.edges.length} Edges/Sites` : "Edges N/D" }}
         {{ snapshot.telephony.mosAverage !== null ? ` · MOS ${snapshot.telephony.mosAverage}` : "" }}
+        {{ snapshot.telephony.latencyMs !== null ? ` · ${snapshot.telephony.latencyMs} ms` : "" }}
+        {{ snapshot.telephony.packetLossPercent !== null ? ` · Loss ${snapshot.telephony.packetLossPercent}%` : "" }}
       </small>
     </button>
 
@@ -235,58 +237,9 @@ const healthRingStyle = computed(() => {
       <div v-else class="table-message">{{ snapshot.availability.agentsForbidden ? "Sin permisos OAuth para consultar presencia de agentes." : "Sin datos de presencia de agentes." }}</div>
     </article>
     <article class="panel">
-      <div class="panel-heading"><div><span class="eyebrow">SERVICIO</span><h3>Salud de la plataforma</h3></div><Activity :size="18" /></div>
-      <div class="health-overview">
-        <div class="health-ring" :style="healthRingStyle">
-          <span>
-            <strong>{{ snapshot.summary.slaPercent ?? "—" }}</strong>
-            <small>{{ snapshot.summary.slaPercent === null ? (snapshot.availability.analyticsForbidden ? "Sin permisos" : "Sin datos") : "% SLA" }}</small>
-          </span>
-        </div>
-        <div class="health-copy">
-          <StatusBadge :status="snapshot.overallStatus" />
-          <p>Visibilidad consolidada de colas, telefonía e integraciones.</p>
-          <small>{{ activeAlertsCount }} alertas sin revisar</small>
-        </div>
-      </div>
-    </article>
-  </div>
-  <article class="panel table-panel full-panel">
-    <div class="panel-heading"><div><span class="eyebrow">COLAS · DIAGNÓSTICO RÁPIDO</span><h3>Colas críticas</h3></div><Headphones :size="18" /></div>
-    <div v-if="!snapshot.availability.queueObservations" class="table-message">{{ snapshot.availability.queueObservationsForbidden ? "Sin permisos OAuth para consultar observaciones de colas." : "Sin datos de observaciones de colas." }}</div>
-    <div v-else-if="!snapshot.criticalQueues.length" class="table-message">No hay colas críticas reportadas.</div>
-    <div v-else class="data-table critical-queues-table">
-      <div class="table-head"><span>Cola</span><span>Esperando</span><span>EWT</span><span>SLA</span><span>Agentes disponible / llamada / pausa / ACW</span></div>
-      <div v-for="queue in snapshot.criticalQueues" :key="queue.queueId" class="table-row">
-        <strong>{{ queue.name }}</strong>
-        <span>{{ queue.waiting }}</span>
-        <span>{{ formatWait(queue.longestWaitingSeconds) }}</span>
-        <span>{{ queue.slaPercent === null ? "Sin datos" : `${queue.slaPercent}%` }}</span>
-        <span>{{ queue.availableAgents }} / {{ queue.interactingAgents }} / {{ queue.onBreakAgents }} / {{ queue.acwAgents }}</span>
-      </div>
-    </div>
-  </article>
-  <div class="section-title lower-title">
-    <div><span class="eyebrow">INFRAESTRUCTURA</span><h2>Telefonía e integraciones</h2></div>
-    <button class="text-button" @click="emit('navigate', 'Telefonía y red')">Ver detalle <span>→</span></button>
-  </div>
-  <div class="content-grid">
-    <article class="panel compact-panel">
-      <div class="panel-heading"><div><span class="eyebrow">VOZ</span><h3>Calidad de audio</h3></div><AudioLines :size="18" /></div>
-      <div class="quality-stats">
-        <div><strong>{{ snapshot.telephony.mosAverage == null ? (snapshot.availability.realTimeCallsForbidden ? "Sin permisos" : "Sin datos") : snapshot.telephony.mosAverage }}</strong><span>MOS promedio</span></div>
-        <div><strong>{{ snapshot.telephony.latencyMs == null ? (snapshot.availability.realTimeCallsForbidden ? "Sin permisos" : "Sin datos") : `${snapshot.telephony.latencyMs} ms` }}</strong><span>Latencia</span></div>
-        <div><strong>{{ snapshot.telephony.jitterMs == null ? "N/D vía API" : `${snapshot.telephony.jitterMs} ms` }}</strong><span>Jitter</span></div>
-        <div><strong>{{ snapshot.telephony.packetLossPercent == null ? (snapshot.availability.realTimeCallsForbidden ? "Sin permisos" : "Sin datos") : `${snapshot.telephony.packetLossPercent}%` }}</strong><span>Pérdida de paquetes</span></div>
-      </div>
-    </article>
-    <article class="panel compact-panel">
-      <div class="panel-heading"><div><span class="eyebrow">APIS</span><h3>Integraciones</h3></div><Network :size="18" /></div>
-      <div class="integration-summary">
-        <div v-for="service in snapshot.integrations.services" :key="service.name">
-          <span>{{ service.name }}</span>
-          <StatusBadge :status="service.status" />
-        </div>
+      <div class="panel-heading">
+        <div><span class="eyebrow">APIS</span><h3>Integraciones (Genesys Cloud)</h3></div>
+        <StatusBadge :status="snapshot.integrations.services[0]?.status ?? 'Sin datos'" />
       </div>
       <div class="quality-stats">
         <div>
@@ -308,4 +261,19 @@ const healthRingStyle = computed(() => {
       </div>
     </article>
   </div>
+  <article class="panel table-panel full-panel">
+    <div class="panel-heading"><div><span class="eyebrow">COLAS · DIAGNÓSTICO RÁPIDO</span><h3>Colas críticas</h3></div><Headphones :size="18" /></div>
+    <div v-if="!snapshot.availability.queueObservations" class="table-message">{{ snapshot.availability.queueObservationsForbidden ? "Sin permisos OAuth para consultar observaciones de colas." : "Sin datos de observaciones de colas." }}</div>
+    <div v-else-if="!snapshot.criticalQueues.length" class="table-message">No hay colas críticas reportadas.</div>
+    <div v-else class="data-table critical-queues-table">
+      <div class="table-head"><span>Cola</span><span>Esperando</span><span>EWT</span><span>SLA</span><span>Agentes disponible / llamada / pausa / ACW</span></div>
+      <div v-for="queue in snapshot.criticalQueues" :key="queue.queueId" class="table-row">
+        <strong>{{ queue.name }}</strong>
+        <span>{{ queue.waiting }}</span>
+        <span>{{ formatWait(queue.longestWaitingSeconds) }}</span>
+        <span>{{ queue.slaPercent === null ? "Sin datos" : `${queue.slaPercent}%` }}</span>
+        <span>{{ queue.availableAgents }} / {{ queue.interactingAgents }} / {{ queue.onBreakAgents }} / {{ queue.acwAgents }}</span>
+      </div>
+    </div>
+  </article>
 </template>

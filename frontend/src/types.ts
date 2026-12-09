@@ -704,6 +704,7 @@ export interface TelephonyDiagnosticsResult {
   windowHours: number;
   available: boolean;
   forbidden: boolean;
+  sipTraceForbidden?: boolean;
   error: string | null;
   note: string;
   activeVoiceTotal: number;

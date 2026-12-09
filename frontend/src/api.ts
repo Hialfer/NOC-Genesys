@@ -22,6 +22,10 @@ export function setApiToken(token: string): void {
   memoryApiToken = token.trim();
 }
 
+export function isAbortError(error: unknown): boolean {
+  return error instanceof DOMException && error.name === "AbortError";
+}
+
 export function getApiToken(): string {
   return memoryApiToken;
 }

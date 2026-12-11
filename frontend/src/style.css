@@ -1497,6 +1497,163 @@ button {
   font-size: 13px;
 }
 
+.summary-kpi {
+  min-height: 166px;
+  display: flex;
+  flex-direction: column;
+}
+
+.summary-kpi .metric-detail {
+  font-size: 11px;
+}
+
+.summary-kpi-main {
+  display: flex;
+  min-height: 46px;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.summary-kpi-main .metric-value {
+  margin-top: 8px;
+  font-size: 28px;
+}
+
+.summary-ring {
+  position: relative;
+  width: 42px;
+  height: 42px;
+  flex: 0 0 42px;
+  border-radius: 50%;
+}
+
+.summary-ring::before {
+  position: absolute;
+  inset: 5px;
+  border-radius: 50%;
+  background: #ffffff;
+  content: "";
+}
+
+.summary-queue-bars,
+.summary-duration-chart {
+  display: grid;
+  gap: 5px;
+  margin-top: auto;
+  padding-top: 6px;
+}
+
+.summary-queue-bar,
+.summary-duration-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  color: #667991;
+  font-size: 10px;
+}
+
+.summary-queue-bar>span {
+  width: 64px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.summary-queue-bar>small {
+  width: 34px;
+  color: #526a86;
+  font-size: 9px;
+  text-align: right;
+}
+
+.summary-duration-row>span {
+  width: 28px;
+  font-weight: 600;
+}
+
+.summary-bar-track {
+  height: 6px;
+  flex: 1;
+  overflow: hidden;
+  border-radius: 999px;
+  background: #e8eef5;
+}
+
+.summary-bar-track i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--amber);
+}
+
+.summary-duration-row .summary-bar-track i {
+  background: var(--cyan);
+}
+
+.summary-duration-row .summary-bar-track i.duration-aht {
+  background: var(--green);
+}
+
+.summary-traffic-chart {
+  display: flex;
+  height: 8px;
+  overflow: hidden;
+  margin-top: auto;
+  border-radius: 999px;
+  background: #e8eef5;
+}
+
+.summary-traffic-chart i {
+  display: block;
+  height: 100%;
+}
+
+.summary-traffic-chart .traffic-answered {
+  background: var(--green);
+}
+
+.summary-traffic-chart .traffic-abandoned {
+  background: var(--amber);
+}
+
+.summary-traffic-chart .traffic-other {
+  background: #94a3b8;
+}
+
+.summary-traffic-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 5px;
+  color: #667991;
+  font-size: 10px;
+}
+
+.summary-traffic-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.summary-traffic-legend i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+}
+
+.summary-traffic-legend .traffic-answered {
+  background: var(--green);
+}
+
+.summary-traffic-legend .traffic-abandoned {
+  background: var(--amber);
+}
+
+.summary-traffic-legend .traffic-other {
+  background: #94a3b8;
+}
+
 .content-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -3357,6 +3514,10 @@ select:focus-visible {
   .sidebar {
     width: 220px;
     flex-basis: 220px;
+  }
+
+  .summary-metrics-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .content-grid {

@@ -16,7 +16,6 @@ import {
 } from "@lucide/vue";
 import type { MonitoringSnapshot, ServiceStatus } from "../../types";
 import { formatWait } from "../../utils/formatters";
-import MetricCard from "../MetricCard.vue";
 import StatusBadge from "../StatusBadge.vue";
 
 const props = defineProps<{
@@ -32,6 +31,81 @@ const agentsTotal = computed(() => {
   const agents = props.snapshot.summary.agents;
   return agents.available + agents.onCall + agents.onBreak + agents.acw;
 });
+
+const waitingShare = computed(() => {
+  const { waitingInteractions, interactingCalls } = props.snapshot.summary;
+  const total = waitingInteractions + interactingCalls;
+  return total > 0 ? (waitingInteractions / total) * 100 : 0;
+});
+
+const activeCallsTotal = computed(() => {
+  const { inboundRealTimeCalls, outboundRealTimeCalls } = props.snapshot.summary;
+  return inboundRealTimeCalls === null || outboundRealTimeCalls === null
+    ? null
+    : Math.max(0, inboundRealTimeCalls) + Math.max(0, outboundRealTimeCalls);
+});
+
+const inboundShare = computed(() => {
+  const total = activeCallsTotal.value ?? 0;
+  const inbound = Math.max(0, props.snapshot.summary.inboundRealTimeCalls ?? 0);
+  return total > 0 ? (inbound / total) * 100 : 0;
+});
+
+const outboundShare = computed(() => (activeCallsTotal.value ? 100 - inboundShare.value : 0));
+
+const agentAvailableShare = computed(() =>
+  agentsTotal.value > 0 ? (props.snapshot.summary.agents.available / agentsTotal.value) * 100 : 0
+);
+
+const queueWaitBars = computed(() => {
+  const queues = [...props.snapshot.criticalQueues]
+    .filter((queue) => queue.longestWaitingSeconds > 0)
+    .sort((left, right) => right.longestWaitingSeconds - left.longestWaitingSeconds)
+    .slice(0, 3);
+  const maxWait = queues[0]?.longestWaitingSeconds ?? 0;
+  return queues.map((queue) => ({
+    queueId: queue.queueId,
+    name: queue.name,
+    seconds: queue.longestWaitingSeconds,
+    width: maxWait > 0 ? (queue.longestWaitingSeconds / maxWait) * 100 : 0
+  }));
+});
+
+const trafficBreakdown = computed(() => {
+  const { offeredCalls, answeredCalls, abandonedCalls } = props.snapshot.summary;
+  const offered = Math.max(0, offeredCalls ?? 0);
+  const answered = Math.max(0, answeredCalls ?? 0);
+  const abandoned = Math.max(0, abandonedCalls ?? 0);
+  const total = Math.max(offered, answered + abandoned);
+  const other = Math.max(0, offered - answered - abandoned);
+  return {
+    answered,
+    abandoned,
+    other,
+    answeredWidth: total > 0 ? (answered / total) * 100 : 0,
+    abandonedWidth: total > 0 ? (abandoned / total) * 100 : 0,
+    otherWidth: total > 0 ? (other / total) * 100 : 0
+  };
+});
+
+const maxAnswerHandleSeconds = computed(() =>
+  Math.max(
+    props.snapshot.summary.averageAnswerSeconds ?? 0,
+    props.snapshot.summary.averageHandleSeconds ?? 0
+  )
+);
+
+function ringStyle(percent: number, color: string): Record<string, string> {
+  const value = Math.min(100, Math.max(0, percent));
+  return {
+    background: `conic-gradient(${color} 0 ${value}%, #e8eef5 ${value}% 100%)`
+  };
+}
+
+function durationBarWidth(seconds: number | null): string {
+  const max = maxAnswerHandleSeconds.value;
+  return `${seconds !== null && max > 0 ? (seconds / max) * 100 : 0}%`;
+}
 
 const slaTone = computed<"green" | "amber" | "red">(() => {
   const sla = props.snapshot.summary.slaPercent;
@@ -100,19 +174,6 @@ const alertsStatus = computed<ServiceStatus>(() => {
   if (props.activeAlertsCount > 0) return "Degradado";
   return "Operativo";
 });
-const healthRingStyle = computed(() => {
-  const sla = props.snapshot.summary.slaPercent;
-  const pct = sla === null ? 0 : Math.min(100, Math.max(0, sla));
-  const color =
-    props.snapshot.overallStatus === "Crítico"
-      ? "var(--red)"
-      : props.snapshot.overallStatus === "Degradado"
-        ? "var(--amber)"
-        : "var(--green)";
-  return {
-    background: `conic-gradient(${color} 0 ${pct}%, #253440 ${pct}% 100%)`
-  };
-});
 </script>
 
 <template>
@@ -120,56 +181,95 @@ const healthRingStyle = computed(() => {
     <div><span class="eyebrow">CONTACT CENTER</span><h2>Resumen operativo</h2></div>
     <span class="sample-note"><span class="live-pulse"></span> Datos reales de Genesys Cloud</span>
   </div>
-  <div class="metrics-grid">
-    <MetricCard
-      label="Llamadas en espera"
-      :value="snapshot.availability.queueObservations ? snapshot.summary.waitingInteractions : (snapshot.availability.queueObservationsForbidden ? 'Sin permisos' : 'Sin datos')"
-      :icon="Headphones"
-    />
-    <MetricCard
-      label="Espera máxima actual"
-      :value="snapshot.availability.queueObservations ? formatWait(snapshot.summary.maxWaitSeconds) : (snapshot.availability.queueObservationsForbidden ? 'Sin permisos' : 'Sin datos')"
-      :icon="Clock3"
-      tone="amber"
-    />
-    <MetricCard
-      label="Entrantes activas"
-      :value="snapshot.summary.inboundRealTimeCalls ?? (snapshot.availability.realTimeCallsForbidden ? 'Sin permisos' : 'Sin datos')"
-      :icon="Headphones"
-      tone="green"
-    />
-    <MetricCard
-      label="Salientes activas"
-      :value="snapshot.summary.outboundRealTimeCalls ?? (snapshot.availability.realTimeCallsForbidden ? 'Sin permisos' : 'Sin datos')"
-      :icon="Activity"
-      tone="cyan"
-    />
-    <MetricCard
-      label="Nivel de servicio"
-      :value="snapshot.summary.slaPercent === null ? (snapshot.availability.analyticsForbidden ? 'Sin permisos' : 'Sin datos') : snapshot.summary.slaPercent"
-      :unit="snapshot.summary.slaPercent === null ? undefined : '%'"
-      :icon="ShieldCheck"
-      :tone="slaTone"
-    />
-    <MetricCard
-      label="Agentes activos"
-      :value="snapshot.availability.agents ? agentsTotal : (snapshot.availability.agentsForbidden ? 'Sin permisos' : 'Sin datos')"
-      :detail="snapshot.availability.agents ? `${snapshot.summary.agents.available} disponibles` : (snapshot.availability.agentsForbidden ? 'Sin permisos de presencia' : 'Sin datos de presencia')"
-      :icon="Users"
-    />
-    <MetricCard
-      label="Tráfico 24 h"
-      :value="snapshot.availability.analytics ? (snapshot.summary.offeredCalls ?? 0).toLocaleString() : (snapshot.availability.analyticsForbidden ? 'Sin permisos' : 'Sin datos')"
-      :detail="snapshot.availability.analytics ? `Atend: ${(snapshot.summary.answeredCalls ?? 0).toLocaleString()} · Aband: ${(snapshot.summary.abandonedCalls ?? 0).toLocaleString()}` : 'Sin datos de Analytics 24 h'"
-      :icon="PhoneCall"
-      tone="cyan"
-    />
-    <MetricCard
-      label="ASA / AHT (24 h)"
-      :value="snapshot.summary.averageAnswerSeconds !== null ? formatWait(snapshot.summary.averageAnswerSeconds) : (snapshot.availability.analyticsForbidden ? 'Sin permisos' : 'Sin datos')"
-      :detail="snapshot.summary.averageHandleSeconds !== null ? `AHT promedio: ${formatWait(snapshot.summary.averageHandleSeconds)}` : 'Sin datos de AHT'"
-      :icon="Clock3"
-    />
+  <div class="metrics-grid summary-metrics-grid">
+    <article class="metric-card summary-kpi">
+      <div class="metric-heading"><span>Llamadas en espera</span><Headphones :size="17" /></div>
+      <div class="summary-kpi-main">
+        <div class="metric-value">{{ snapshot.availability.queueObservations ? snapshot.summary.waitingInteractions : (snapshot.availability.queueObservationsForbidden ? "Sin permisos" : "Sin datos") }}</div>
+        <div
+          v-if="snapshot.availability.queueObservations"
+          class="summary-ring"
+          :style="ringStyle(waitingShare, 'var(--amber)')"
+          role="img"
+          :aria-label="`${waitingShare.toFixed(1)}% de las llamadas activas están en espera`"
+        ></div>
+      </div>
+      <div class="metric-detail">{{ snapshot.availability.queueObservations ? `${snapshot.summary.interactingCalls} interactuando · ${waitingShare.toFixed(1)}% en espera` : "Estado de cola" }}</div>
+    </article>
+    <article class="metric-card summary-kpi tone-amber">
+      <div class="metric-heading"><span>Espera máxima actual</span><Clock3 :size="17" /></div>
+      <div class="metric-value">{{ snapshot.availability.queueObservations ? formatWait(snapshot.summary.maxWaitSeconds) : (snapshot.availability.queueObservationsForbidden ? "Sin permisos" : "Sin datos") }}</div>
+      <div v-if="snapshot.availability.queueObservations && queueWaitBars.length" class="summary-queue-bars">
+        <div v-for="queue in queueWaitBars" :key="queue.queueId" class="summary-queue-bar" :title="`${queue.name}: ${formatWait(queue.seconds)}`">
+          <span>{{ queue.name }}</span>
+          <div class="summary-bar-track"><i :style="{ width: `${queue.width}%` }"></i></div>
+          <small>{{ formatWait(queue.seconds) }}</small>
+        </div>
+      </div>
+      <div v-else class="metric-detail">{{ snapshot.availability.queueObservations ? "Sin llamadas en espera" : "Mayor tiempo en cola" }}</div>
+    </article>
+    <article class="metric-card summary-kpi tone-green">
+      <div class="metric-heading"><span>Entrantes activas</span><Headphones :size="17" /></div>
+      <div class="summary-kpi-main">
+        <div class="metric-value">{{ snapshot.summary.inboundRealTimeCalls ?? (snapshot.availability.realTimeCallsForbidden ? "Sin permisos" : "Sin datos") }}</div>
+        <div v-if="snapshot.availability.realTimeCalls && activeCallsTotal !== null" class="summary-ring" :style="ringStyle(inboundShare, 'var(--green)')" role="img" :aria-label="`${inboundShare.toFixed(1)}% de llamadas activas son entrantes`"></div>
+      </div>
+      <div class="metric-detail">{{ activeCallsTotal === null ? "Actividad en tiempo real" : activeCallsTotal === 0 ? "Sin llamadas activas" : `${inboundShare.toFixed(1)}% del tráfico activo` }}</div>
+    </article>
+    <article class="metric-card summary-kpi tone-cyan">
+      <div class="metric-heading"><span>Salientes activas</span><Activity :size="17" /></div>
+      <div class="summary-kpi-main">
+        <div class="metric-value">{{ snapshot.summary.outboundRealTimeCalls ?? (snapshot.availability.realTimeCallsForbidden ? "Sin permisos" : "Sin datos") }}</div>
+        <div v-if="snapshot.availability.realTimeCalls && activeCallsTotal !== null" class="summary-ring" :style="ringStyle(outboundShare, 'var(--cyan)')" role="img" :aria-label="`${outboundShare.toFixed(1)}% de llamadas activas son salientes`"></div>
+      </div>
+      <div class="metric-detail">{{ activeCallsTotal === null ? "Actividad en tiempo real" : activeCallsTotal === 0 ? "Sin llamadas activas" : `${outboundShare.toFixed(1)}% del tráfico activo` }}</div>
+    </article>
+    <article class="metric-card summary-kpi" :class="`tone-${slaTone}`">
+      <div class="metric-heading"><span>Nivel de servicio</span><ShieldCheck :size="17" /></div>
+      <div class="summary-kpi-main">
+        <div class="metric-value">{{ snapshot.summary.slaPercent === null ? (snapshot.availability.analyticsForbidden ? "Sin permisos" : "Sin datos") : `${snapshot.summary.slaPercent.toFixed(1)}%` }}</div>
+        <div v-if="snapshot.summary.slaPercent !== null" class="summary-ring" :style="ringStyle(snapshot.summary.slaPercent, slaTone === 'green' ? 'var(--green)' : slaTone === 'amber' ? 'var(--amber)' : 'var(--red)')" role="img" :aria-label="`Nivel de servicio ${snapshot.summary.slaPercent.toFixed(1)}%`"></div>
+      </div>
+      <div class="metric-detail">Nivel de servicio · últimas 24 h</div>
+    </article>
+    <article class="metric-card summary-kpi">
+      <div class="metric-heading"><span>Agentes activos</span><Users :size="17" /></div>
+      <div class="summary-kpi-main">
+        <div class="metric-value">{{ snapshot.availability.agents ? agentsTotal : (snapshot.availability.agentsForbidden ? "Sin permisos" : "Sin datos") }}</div>
+        <div v-if="snapshot.availability.agents" class="summary-ring" :style="ringStyle(agentAvailableShare, 'var(--green)')" role="img" :aria-label="`${agentAvailableShare.toFixed(1)}% de agentes disponibles`"></div>
+      </div>
+      <div class="metric-detail">{{ snapshot.availability.agents ? `${snapshot.summary.agents.available} disponibles · ${agentAvailableShare.toFixed(1)}%` : "Estado de presencia" }}</div>
+    </article>
+    <article class="metric-card summary-kpi tone-cyan">
+      <div class="metric-heading"><span>Tráfico 24 h</span><PhoneCall :size="17" /></div>
+      <div class="metric-value">{{ snapshot.availability.analytics ? (snapshot.summary.offeredCalls ?? 0).toLocaleString("es-ES") : (snapshot.availability.analyticsForbidden ? "Sin permisos" : "Sin datos") }}</div>
+      <div v-if="snapshot.availability.analytics" class="summary-traffic-chart" role="img" :aria-label="`${trafficBreakdown.answered} atendidas, ${trafficBreakdown.abandoned} abandonadas y ${trafficBreakdown.other} otras`">
+        <i class="traffic-answered" :style="{ width: `${trafficBreakdown.answeredWidth}%` }"></i>
+        <i class="traffic-abandoned" :style="{ width: `${trafficBreakdown.abandonedWidth}%` }"></i>
+        <i class="traffic-other" :style="{ width: `${trafficBreakdown.otherWidth}%` }"></i>
+      </div>
+      <div v-if="snapshot.availability.analytics" class="summary-traffic-legend">
+        <span><i class="traffic-answered"></i>Atendidas</span>
+        <span><i class="traffic-abandoned"></i>Abandonadas</span>
+        <span v-if="trafficBreakdown.other > 0"><i class="traffic-other"></i>Otras</span>
+      </div>
+      <div class="metric-detail">{{ snapshot.availability.analytics ? `Atendidas ${trafficBreakdown.answered.toLocaleString("es-ES")} · Abandonadas ${trafficBreakdown.abandoned.toLocaleString("es-ES")}${trafficBreakdown.other > 0 ? ` · Otras ${trafficBreakdown.other.toLocaleString("es-ES")}` : ""}` : "Sin datos de Analytics 24 h" }}</div>
+    </article>
+    <article class="metric-card summary-kpi">
+      <div class="metric-heading"><span>ASA / AHT (24 h)</span><Clock3 :size="17" /></div>
+      <div class="metric-value">{{ snapshot.summary.averageAnswerSeconds !== null ? formatWait(snapshot.summary.averageAnswerSeconds) : (snapshot.availability.analyticsForbidden ? "Sin permisos" : "Sin datos") }}</div>
+      <div v-if="snapshot.summary.averageAnswerSeconds !== null || snapshot.summary.averageHandleSeconds !== null" class="summary-duration-chart">
+        <div class="summary-duration-row">
+          <span>ASA</span>
+          <div class="summary-bar-track"><i :style="{ width: durationBarWidth(snapshot.summary.averageAnswerSeconds) }"></i></div>
+        </div>
+        <div class="summary-duration-row">
+          <span>AHT</span>
+          <div class="summary-bar-track"><i class="duration-aht" :style="{ width: durationBarWidth(snapshot.summary.averageHandleSeconds) }"></i></div>
+        </div>
+      </div>
+      <div class="metric-detail">{{ snapshot.summary.averageHandleSeconds !== null ? `AHT promedio: ${formatWait(snapshot.summary.averageHandleSeconds)}` : "Sin datos de AHT" }}</div>
+    </article>
   </div>
 
   <div class="section-title lower-title">

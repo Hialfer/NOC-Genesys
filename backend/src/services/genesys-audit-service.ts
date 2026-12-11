@@ -107,6 +107,7 @@ interface AuditCacheEntry {
 
 const AUDIT_CACHE_TTL_MS = 3 * 60_000;
 const DIRECTORY_CACHE_TTL_MS = 5 * 60_000;
+const MAX_AUDIT_RANGE_MS = 14 * 24 * 60 * 60 * 1000;
 const auditCache = new Map<string, AuditCacheEntry>();
 const inFlightDefaultAudits = new Map<string, Promise<AuditQueryResult>>();
 const directoryCache = new Map<string, IdentityDirectory>();
@@ -442,13 +443,16 @@ export async function queryAuditLogs(
   const isDefaultRange = !options?.startDate && !options?.endDate;
 
   const endMsRaw = options?.endDate ? Date.parse(options.endDate) : nowMs;
-  const startMsRaw = options?.startDate ? Date.parse(options.startDate) : nowMs - 24 * 60 * 60 * 1000;
+  const startMsRaw = options?.startDate ? Date.parse(options.startDate) : nowMs - MAX_AUDIT_RANGE_MS;
 
   if (Number.isNaN(startMsRaw) || Number.isNaN(endMsRaw)) {
     throw new AppError("Formato de fecha/hora inválido para auditoría.", 400, "INVALID_AUDIT_INTERVAL");
   }
   const safeEndMs = Math.min(nowMs, endMsRaw);
   const safeStartMs = Math.min(startMsRaw, safeEndMs - 60_000);
+  if (safeEndMs - safeStartMs > MAX_AUDIT_RANGE_MS) {
+    throw new AppError("El rango de auditoría no puede superar 14 días, límite de Genesys Cloud.", 400, "AUDIT_INTERVAL_TOO_LONG");
+  }
   const startDate = new Date(safeStartMs).toISOString();
   const endDate = new Date(safeEndMs).toISOString();
 

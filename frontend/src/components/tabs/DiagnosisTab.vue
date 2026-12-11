@@ -73,6 +73,109 @@ const sipCallIds = computed(() =>
   [...new Set(sipMessages.value.map((msg) => msg.callId).filter((id): id is string => Boolean(id)))]
 );
 
+const timelineModel = computed(() => {
+  const diag = props.diagnosis;
+  if (!diag) return null;
+
+  let minMs = diag.conversationStart ? Date.parse(diag.conversationStart) : Number.POSITIVE_INFINITY;
+  let maxMs = diag.conversationEnd ? Date.parse(diag.conversationEnd) : Number.NEGATIVE_INFINITY;
+
+  for (const p of diag.participants) {
+    for (const s of p.sessions) {
+      for (const seg of s.segments) {
+        if (seg.start) {
+          const ms = Date.parse(seg.start);
+          if (!Number.isNaN(ms)) minMs = Math.min(minMs, ms);
+        }
+        if (seg.end) {
+          const ms = Date.parse(seg.end);
+          if (!Number.isNaN(ms)) maxMs = Math.max(maxMs, ms);
+        }
+      }
+    }
+  }
+
+  if (!Number.isFinite(minMs)) minMs = Date.now() - 60_000;
+  if (!Number.isFinite(maxMs) || maxMs <= minMs) maxMs = minMs + 60_000;
+  const spanMs = maxMs - minMs;
+
+  const segmentColor = (segType: string): string => {
+    const t = segType.toLowerCase();
+    if (t === "interact") return "#15803d";
+    if (t === "scheduled") return "#64748b";
+    if (t === "dialing" || t === "alerting" || t === "contacting") return "#0284c7";
+    if (t === "ivr" || t === "acd") return "#4f46e5";
+    if (t === "wrapup") return "#d97706";
+    return "#475569";
+  };
+
+  const lanes: Array<{
+    key: string;
+    participantName: string;
+    participantType: string;
+    mediaType: string;
+    direction: string;
+    bars: Array<{
+      label: string;
+      leftPct: number;
+      widthPct: number;
+      color: string;
+      tooltip: string;
+      showText: boolean;
+    }>;
+  }> = [];
+
+  for (const p of diag.participants) {
+    for (const s of p.sessions) {
+      const bars = s.segments.map((seg) => {
+        const sMs = seg.start ? Date.parse(seg.start) : minMs;
+        const eMs = seg.end ? Date.parse(seg.end) : maxMs;
+        const leftPct = Math.max(0, Math.min(99.5, ((sMs - minMs) / spanMs) * 100));
+        const rawWidth = ((Math.max(eMs, sMs) - sMs) / spanMs) * 100;
+        const widthPct = Math.max(0.7, Math.min(100 - leftPct, rawWidth));
+        const qLabel = seg.queueName ?? seg.queueId;
+        const tooltip = [
+          seg.segmentType,
+          seg.start ? formatTimeSeconds(seg.start) : null,
+          seg.end ? `→ ${formatTimeSeconds(seg.end)}` : null,
+          qLabel ? `Cola: ${qLabel}` : null,
+          seg.disconnectType ? `Desconexión: ${seg.disconnectType}` : null
+        ]
+          .filter(Boolean)
+          .join(" · ");
+
+        return {
+          label: seg.segmentType,
+          leftPct,
+          widthPct,
+          color: segmentColor(seg.segmentType),
+          tooltip,
+          showText: widthPct >= 7
+        };
+      });
+
+      lanes.push({
+        key: `${p.participantId ?? p.name}-${s.sessionId ?? s.mediaType ?? Math.random()}`,
+        participantName: p.name,
+        participantType: p.type,
+        mediaType: s.mediaType ?? "voice",
+        direction: s.direction ?? "",
+        bars
+      });
+    }
+  }
+
+  const ticks = Array.from({ length: 6 }, (_, i) => {
+    const ms = minMs + (spanMs * i) / 5;
+    return {
+      pct: (i / 5) * 100,
+      label: formatTimeSeconds(new Date(ms).toISOString())
+    };
+  });
+
+  return { lanes, ticks };
+});
+
 function sipToneClass(msg: SipTraceMessage): string {
   if (/^[456]\d{2}$/.test(msg.method)) return "sip-tone-error";
   if (msg.method === "200" || msg.method === "202") return "sip-tone-ok";
@@ -505,7 +608,32 @@ function downloadPcapReport(): void {
         </div>
       </article>
       <article class="panel">
-        <div class="panel-heading"><div><span class="eyebrow">PARTICIPANTES · SESIONES</span><h3>Línea de tiempo</h3></div><Users :size="18" /></div>
+        <div class="panel-heading"><div><span class="eyebrow">PARTICIPANTES · SESIONES</span><h3>Línea de tiempo (Conversation Timeline)</h3></div><Users :size="18" /></div>
+        <div v-if="timelineModel && timelineModel.lanes.length" class="gc-timeline-wrap">
+          <div v-for="lane in timelineModel.lanes" :key="lane.key" class="gc-tl-row">
+            <div class="gc-tl-label">
+              <strong>{{ lane.participantName }}</strong>
+              <span>{{ lane.participantType }} · {{ lane.mediaType }}{{ lane.direction ? ` · ${lane.direction}` : "" }}</span>
+            </div>
+            <div class="gc-tl-track">
+              <div
+                v-for="(bar, idx) in lane.bars"
+                :key="`${lane.key}-${idx}`"
+                class="gc-tl-bar"
+                :style="{ left: `${bar.leftPct}%`, width: `${bar.widthPct}%`, backgroundColor: bar.color }"
+                :title="bar.tooltip"
+              >
+                <span v-if="bar.showText">{{ bar.label }}</span>
+              </div>
+            </div>
+          </div>
+          <div class="gc-tl-axis">
+            <div class="gc-tl-label"></div>
+            <div class="gc-tl-ticks">
+              <span v-for="t in timelineModel.ticks" :key="t.pct" :style="{ left: `${t.pct}%` }">{{ t.label }}</span>
+            </div>
+          </div>
+        </div>
         <div v-for="participant in diagnosis.participants" :key="participant.participantId ?? participant.name" class="diagnosis-participant">
           <strong>{{ participant.name }} · {{ participant.type }}</strong>
           <div v-for="session in participant.sessions" :key="session.sessionId ?? `${participant.name}-${session.direction}`" class="diagnosis-session">
@@ -514,7 +642,7 @@ function downloadPcapReport(): void {
             <div v-for="(segment, index) in session.segments" :key="`${session.sessionId}-${index}`" class="diagnosis-segment">
               <strong>{{ segment.segmentType }}</strong>
               <span>{{ segment.start ? formatTimeSeconds(segment.start) : "Sin inicio" }}</span>
-              <span v-if="segment.queueId">Cola {{ segment.queueId }}</span>
+              <span v-if="segment.queueName || segment.queueId">Cola {{ segment.queueName ?? segment.queueId }}</span>
               <span v-if="segment.disconnectType">Desconexión {{ segment.disconnectType }}</span>
               <span v-if="segment.wrapUpCode">Wrap-up {{ segment.wrapUpCode }}</span>
             </div>

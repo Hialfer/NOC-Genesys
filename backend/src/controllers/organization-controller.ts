@@ -3,6 +3,7 @@ import { AppError } from "../errors/app-error.js";
 import { listCertificateAuthorities } from "../services/genesys-certificate-service.js";
 import { listDataActions } from "../services/genesys-data-actions-service.js";
 import { getFlowContainment } from "../services/genesys-flow-containment-service.js";
+import { getFlowBlueprint, listOrganizationFlows } from "../services/genesys-flow-inspector-service.js";
 import { listGenesysTrunksWithSrtp } from "../services/genesys-trunk-service.js";
 import { queryAuditLogs } from "../services/genesys-audit-service.js";
 import { getTelephonyDiagnostics } from "../services/genesys-telephony-diagnostics-service.js";
@@ -96,6 +97,34 @@ export async function getFlowContainmentController(req: Request, res: Response, 
       throw new AppError("Se requiere organizationId.", 400, "ORGANIZATION_ID_REQUIRED");
     }
     res.json({ data: await getFlowContainment(organizationId) });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function getFlowsListController(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const organizationId = req.query.organizationId;
+    if (typeof organizationId !== "string" || !organizationId.trim()) {
+      throw new AppError("Se requiere organizationId.", 400, "ORGANIZATION_ID_REQUIRED");
+    }
+    res.json({ data: await listOrganizationFlows(organizationId) });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function getFlowBlueprintController(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const organizationId = req.query.organizationId;
+    const flowId = req.params.flowId;
+    if (typeof organizationId !== "string" || !organizationId.trim()) {
+      throw new AppError("Se requiere organizationId.", 400, "ORGANIZATION_ID_REQUIRED");
+    }
+    if (typeof flowId !== "string" || !flowId.trim()) {
+      throw new AppError("Se requiere flowId.", 400, "FLOW_ID_REQUIRED");
+    }
+    res.json({ data: await getFlowBlueprint(organizationId, flowId.trim()) });
   } catch (error) {
     next(error);
   }

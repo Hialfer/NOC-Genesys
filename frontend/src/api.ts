@@ -3,7 +3,9 @@ import type {
   CertificateAuthority,
   ConversationDiagnosis,
   DataActionsData,
+  FlowBlueprintResult,
   FlowContainmentSummary,
+  FlowListResult,
   MonitoringSnapshot,
   Organization,
   RunbooksData,
@@ -122,6 +124,29 @@ export async function fetchFlowContainment(
 ): Promise<FlowContainmentSummary> {
   const result = await request<{ data: FlowContainmentSummary }>(
     `/api/flow-containment?organizationId=${encodeURIComponent(organizationId)}`,
+    signal
+  );
+  return result.data;
+}
+
+export async function fetchOrganizationFlows(
+  organizationId: string,
+  signal?: AbortSignal
+): Promise<FlowListResult> {
+  const result = await request<{ data: FlowListResult }>(
+    `/api/flows?organizationId=${encodeURIComponent(organizationId)}`,
+    signal
+  );
+  return result.data;
+}
+
+export async function fetchFlowBlueprint(
+  organizationId: string,
+  flowId: string,
+  signal?: AbortSignal
+): Promise<FlowBlueprintResult> {
+  const result = await request<{ data: FlowBlueprintResult }>(
+    `/api/flows/${encodeURIComponent(flowId)}/blueprint?organizationId=${encodeURIComponent(organizationId)}`,
     signal
   );
   return result.data;

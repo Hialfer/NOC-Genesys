@@ -338,6 +338,7 @@ onUnmounted(() => {
     />
     <FlowContainmentTab
       v-else-if="activeTab === 'Bots / IVR'"
+      :organization-id="organization.id"
       :containment="flowContainment"
       :loading="flowContainmentLoading"
       :error="flowContainmentError"

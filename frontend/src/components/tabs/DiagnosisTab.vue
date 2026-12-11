@@ -133,7 +133,7 @@ const timelineModel = computed(() => {
         const leftPct = Math.max(0, Math.min(99.5, ((sMs - minMs) / spanMs) * 100));
         const rawWidth = ((Math.max(eMs, sMs) - sMs) / spanMs) * 100;
         const widthPct = Math.max(0.7, Math.min(100 - leftPct, rawWidth));
-        const qLabel = seg.queueName ?? seg.queueId;
+        const qLabel = seg.queueName;
         const tooltip = [
           seg.segmentType,
           seg.start ? formatTimeSeconds(seg.start) : null,
@@ -601,14 +601,16 @@ function downloadPcapReport(): void {
     </div>
     <div v-if="diagnosis" class="diagnosis-details">
       <article class="panel">
-        <div class="panel-heading"><div><span class="eyebrow">CALIDAD DE VOZ</span><h3>Métricas de sesión</h3></div><AudioLines :size="18" /></div>
-        <div class="diagnosis-grid-small">
-          <div><span>MOS mínimo</span><strong>{{ diagnosis.minMos === null ? "Sin datos" : diagnosis.minMos.toFixed(2) }}</strong></div>
-          <div><span>R-Factor mínimo</span><strong>{{ diagnosis.minRFactor === null ? "Sin datos" : diagnosis.minRFactor.toFixed(1) }}</strong></div>
+        <div class="panel-heading diagnosis-timeline-heading">
+          <div><span class="eyebrow">PARTICIPANTES · SESIONES</span><h3>Línea de tiempo (Conversation Timeline)</h3></div>
+          <div class="diagnosis-timeline-summary">
+            <div class="diagnosis-mos">
+              <span>MOS mínimo</span>
+              <strong>{{ diagnosis.minMos === null ? "Sin datos" : diagnosis.minMos.toFixed(2) }}</strong>
+            </div>
+            <Users :size="18" />
+          </div>
         </div>
-      </article>
-      <article class="panel">
-        <div class="panel-heading"><div><span class="eyebrow">PARTICIPANTES · SESIONES</span><h3>Línea de tiempo (Conversation Timeline)</h3></div><Users :size="18" /></div>
         <div v-if="timelineModel && timelineModel.lanes.length" class="gc-timeline-wrap">
           <div v-for="lane in timelineModel.lanes" :key="lane.key" class="gc-tl-row">
             <div class="gc-tl-label">
@@ -642,7 +644,7 @@ function downloadPcapReport(): void {
             <div v-for="(segment, index) in session.segments" :key="`${session.sessionId}-${index}`" class="diagnosis-segment">
               <strong>{{ segment.segmentType }}</strong>
               <span>{{ segment.start ? formatTimeSeconds(segment.start) : "Sin inicio" }}</span>
-              <span v-if="segment.queueName || segment.queueId">Cola {{ segment.queueName ?? segment.queueId }}</span>
+              <span v-if="segment.queueName">Cola {{ segment.queueName }}</span>
               <span v-if="segment.disconnectType">Desconexión {{ segment.disconnectType }}</span>
               <span v-if="segment.wrapUpCode">Wrap-up {{ segment.wrapUpCode }}</span>
             </div>

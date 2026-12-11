@@ -24,6 +24,10 @@ function maskIdentifier(value: string | null): string | null {
   return `${"*".repeat(Math.min(8, trimmed.length - 4))}${trimmed.slice(-4)}`;
 }
 
+function isObjectId(value: string): boolean {
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
+}
+
 export async function getRunbooks(organizationId: string): Promise<RunbookOrganization> {
   const candidates = [
     ...(config.runbooksFile ? [config.runbooksFile] : []),
@@ -1177,6 +1181,13 @@ export async function diagnoseConversation(
         .filter((queueId): queueId is string => typeof queueId === "string")
     )
   ];
+  const userIds = [
+    ...new Set(
+      participants
+        .map((participant) => participant.userId)
+        .filter((userId): userId is string => typeof userId === "string" && Boolean(userId))
+    )
+  ];
 
   const startDate = typeof details.conversationStart === "string" ? details.conversationStart : null;
   const endDate = typeof details.conversationEnd === "string" ? details.conversationEnd : null;
@@ -1197,7 +1208,7 @@ export async function diagnoseConversation(
     })
     .catch(() => [] as string[]);
 
-  const [queueNames, trunkConfiguredIps, recordings] = await Promise.all([
+  const [queueNames, userNames, flowNames, trunkConfiguredIps, recordings] = await Promise.all([
     Promise.all(
       queueIds.slice(0, 15).map(async (queueId) => {
         try {
@@ -1205,9 +1216,44 @@ export async function diagnoseConversation(
             organizationId,
             `/api/v2/routing/queues/${encodeURIComponent(queueId)}`
           );
-          return queue.name ?? queueId;
-        } catch {
-          return queueId;
+          return queue.name?.trim() || null;
+        } catch (error) {
+          if (error instanceof AppError && (error.statusCode === 403 || error.statusCode === 404)) {
+            return null;
+          }
+          throw error;
+        }
+      })
+    ),
+    Promise.all(
+      userIds.slice(0, 15).map(async (userId) => {
+        try {
+          const user = await genesysRequest<{ name?: string }>(
+            organizationId,
+            `/api/v2/users/${encodeURIComponent(userId)}`
+          );
+          return user.name?.trim() || null;
+        } catch (error) {
+          if (error instanceof AppError && (error.statusCode === 403 || error.statusCode === 404)) {
+            return null;
+          }
+          throw error;
+        }
+      })
+    ),
+    Promise.all(
+      [...new Set(flows)].slice(0, 15).map(async (flowId) => {
+        try {
+          const flow = await genesysRequest<{ name?: string }>(
+            organizationId,
+            `/api/v2/flows/${encodeURIComponent(flowId)}`
+          );
+          return flow.name?.trim() || null;
+        } catch (error) {
+          if (error instanceof AppError && (error.statusCode === 403 || error.statusCode === 404)) {
+            return null;
+          }
+          throw error;
         }
       })
     ),
@@ -1219,6 +1265,16 @@ export async function diagnoseConversation(
   queueIds.slice(0, 15).forEach((qid, idx) => {
     const qname = queueNames[idx];
     if (qname) queueNameById.set(qid, qname);
+  });
+  const userNameById = new Map<string, string>();
+  userIds.slice(0, 15).forEach((userId, idx) => {
+    const name = userNames[idx];
+    if (name) userNameById.set(userId, name);
+  });
+  const flowNameById = new Map<string, string>();
+  [...new Set(flows)].slice(0, 15).forEach((flowId, idx) => {
+    const name = flowNames[idx];
+    if (name) flowNameById.set(flowId, name);
   });
 
   const sipTrace = await fetchSipTrace(organizationId, conversationId, startDate, endDate, trunkConfiguredIps);
@@ -1245,17 +1301,17 @@ export async function diagnoseConversation(
     const sessions = Array.isArray(participant.sessions)
       ? (participant.sessions as Array<Record<string, unknown>>)
       : [];
+    const userId = typeof participant.userId === "string" ? participant.userId : null;
+    const participantId = typeof participant.participantId === "string" ? participant.participantId : null;
+    const participantNames = [participant.participantName, participant.name]
+      .filter((name): name is string => typeof name === "string")
+      .map((name) => name.trim())
+      .filter((name) => Boolean(name) && !isObjectId(name) && name !== userId && name !== participantId);
+    const purpose = typeof participant.purpose === "string" ? participant.purpose : "Desconocido";
     return {
-      name:
-        typeof participant.participantName === "string"
-          ? participant.participantName
-          : typeof participant.name === "string"
-            ? participant.name
-            : typeof participant.userId === "string"
-              ? participant.userId
-              : "Participante",
-      type: typeof participant.purpose === "string" ? participant.purpose : "Desconocido",
-      participantId: typeof participant.participantId === "string" ? participant.participantId : null,
+      name: participantNames[0] ?? (userId ? userNameById.get(userId) : undefined) ?? purpose,
+      type: purpose,
+      participantId,
       sessions: sessions.map((session) => {
         const endpointStats = Array.isArray(session.mediaEndpointStats)
           ? (session.mediaEndpointStats as Array<Record<string, unknown>>)
@@ -1304,7 +1360,7 @@ export async function diagnoseConversation(
             queueId: typeof segment.queueId === "string" ? segment.queueId : null,
             queueName:
               typeof segment.queueId === "string"
-                ? (queueNameById.get(segment.queueId) ?? segment.queueId)
+                ? (queueNameById.get(segment.queueId) ?? null)
                 : null,
             disconnectType:
               typeof segment.disconnectType === "string" ? segment.disconnectType : null,
@@ -1359,10 +1415,10 @@ export async function diagnoseConversation(
       : [],
     minMos,
     minRFactor,
-    queues: queueNames.length ? queueNames : queueIds,
+    queues: [...new Set(queueNames.filter((name): name is string => name !== null))],
     participants: mappedParticipants,
     durationSeconds: duration,
-    architectFlow: flows[0] ?? null,
+    architectFlow: flows[0] ? flowNameById.get(flows[0]) ?? null : null,
     disconnect,
     sipTrace,
     pcapAnalysis,

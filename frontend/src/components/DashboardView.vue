@@ -8,7 +8,8 @@ import {
   fetchFlowContainment,
   fetchOrganizationAudit,
   fetchRunbooks,
-  fetchTelephonyDiagnostics
+  fetchTelephonyDiagnostics,
+  isAbortError
 } from "../api";
 import type {
   AuditQueryResult,
@@ -96,10 +97,6 @@ const auditCriticalCount = computed(() => {
 
 let tabController: AbortController | null = null;
 let diagnosisController: AbortController | null = null;
-
-function isAbortError(error: unknown): boolean {
-  return error instanceof DOMException && error.name === "AbortError";
-}
 
 const formattedUpdatedAt = computed(() =>
   props.snapshot ? formatTimeSeconds(props.snapshot.generatedAt) : "—"
@@ -341,6 +338,7 @@ onUnmounted(() => {
     />
     <FlowContainmentTab
       v-else-if="activeTab === 'Bots / IVR'"
+      :organization-id="organization.id"
       :containment="flowContainment"
       :loading="flowContainmentLoading"
       :error="flowContainmentError"

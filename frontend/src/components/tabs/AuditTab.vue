@@ -27,6 +27,8 @@ const props = defineProps<{
   error: string;
 }>();
 
+const MAX_AUDIT_RANGE_MS = 14 * 24 * 60 * 60 * 1000;
+
 const emit = defineEmits<{
   filter: [range: { startDate: string; endDate: string }];
 }>();
@@ -36,7 +38,7 @@ const endInput = ref("");
 const searchText = ref("");
 const selectedCategory = ref<string>("ALL");
 const onlySecurityAlerts = ref(false);
-const activePreset = ref<"1h" | "6h" | "24h" | "7d" | "custom">("24h");
+const activePreset = ref<"1h" | "6h" | "24h" | "7d" | "14d" | "custom">("14d");
 const rangeValidationError = ref("");
 const copiedId = ref<string | null>(null);
 const expandedProperties = ref<Record<string, boolean>>({});
@@ -50,7 +52,7 @@ function toDatetimeLocal(isoOrDate: string | Date): string {
 
 function initDefaultRange(): void {
   const now = new Date();
-  const start = new Date(now.getTime() - 24 * 60 * 60 * 1000);
+  const start = new Date(now.getTime() - MAX_AUDIT_RANGE_MS);
   startInput.value = toDatetimeLocal(start);
   endInput.value = toDatetimeLocal(now);
 }
@@ -152,10 +154,10 @@ const filteredChanges = computed(() => {
   });
 });
 
-function applyPreset(preset: "1h" | "6h" | "24h" | "7d"): void {
+function applyPreset(preset: "1h" | "6h" | "24h" | "7d" | "14d"): void {
   activePreset.value = preset;
   rangeValidationError.value = "";
-  const hoursMap = { "1h": 1, "6h": 6, "24h": 24, "7d": 24 * 7 };
+  const hoursMap = { "1h": 1, "6h": 6, "24h": 24, "7d": 24 * 7, "14d": 24 * 14 };
   const end = new Date();
   const start = new Date(end.getTime() - hoursMap[preset] * 60 * 60 * 1000);
   startInput.value = toDatetimeLocal(start);
@@ -173,6 +175,10 @@ function submitCustomRange(): void {
   }
   if (start.getTime() >= end.getTime()) {
     rangeValidationError.value = "La fecha/hora 'Desde' debe ser anterior a 'Hasta'.";
+    return;
+  }
+  if (end.getTime() - start.getTime() > MAX_AUDIT_RANGE_MS) {
+    rangeValidationError.value = "El rango de auditoría no puede superar 14 días (límite de Genesys Cloud).";
     return;
   }
   activePreset.value = "custom";
@@ -350,7 +356,7 @@ function actorIcon(actorType: RecentChange["actorType"]) {
           Rango rápido:
         </span>
         <button
-          v-for="preset in ([{ key: '1h', label: 'Última 1 h' }, { key: '6h', label: '6 horas' }, { key: '24h', label: '24 horas' }, { key: '7d', label: '7 días' }] as const)"
+          v-for="preset in ([{ key: '1h', label: 'Última 1 h' }, { key: '6h', label: '6 horas' }, { key: '24h', label: '24 horas' }, { key: '7d', label: '7 días' }, { key: '14d', label: '14 días (máx.)' }] as const)"
           :key="preset.key"
           type="button"
           class="audit-preset-btn"

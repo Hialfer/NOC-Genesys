@@ -136,6 +136,7 @@ export interface ConversationDiagnosis {
         start: string | null;
         end: string | null;
         queueId: string | null;
+        queueName?: string | null;
         disconnectType: string | null;
         wrapUpCode: string | null;
       }>;
@@ -319,6 +320,8 @@ export interface WallboardCard {
   abandonedCalls: number;
   inboundCalls: number;
   outboundCalls: number;
+  inboundRealTimeCalls: number | null;
+  outboundRealTimeCalls: number | null;
   agents: {
     available: number;
     onCall: number;
@@ -702,6 +705,7 @@ export interface TelephonyDiagnosticsResult {
   windowHours: number;
   available: boolean;
   forbidden: boolean;
+  sipTraceForbidden?: boolean;
   error: string | null;
   note: string;
   activeVoiceTotal: number;
@@ -719,4 +723,81 @@ export interface TelephonyDiagnosticsResult {
   trunkTraffic: TrunkTrafficSummary[];
   incidentSamples: TelephonyIncidentSample[];
   isolation: TelephonyIsolationResult;
+}
+
+
+export interface FlowListItem {
+  id: string;
+  name: string;
+  type: string;
+  description: string | null;
+  divisionName: string | null;
+  publishedVersion: string | null;
+}
+
+export interface FlowListResult {
+  available: boolean;
+  forbidden: boolean;
+  error: string | null;
+  flows: FlowListItem[];
+}
+
+export interface FlowBlueprintResult {
+  available: boolean;
+  forbidden: boolean;
+  error: string | null;
+  flowId: string;
+  name: string;
+  type: string;
+  defaultLanguage: string | null;
+  supportedLanguages: string[];
+  generatedAt: string;
+  intents: Array<{
+    id: string;
+    name: string;
+    utterances: string[];
+    utteranceCount: number;
+    slots: string[];
+  }>;
+  totalUtterances: number;
+  dataActions: Array<{
+    sequenceName: string;
+    actionName: string;
+    category: string | null;
+    dataActionName: string | null;
+    dataActionId: string | null;
+    outputs: string[];
+  }>;
+  businessRules: Array<{
+    sequenceName: string;
+    actionName: string;
+    actionType: string;
+    condition: string | null;
+    branches: string[];
+  }>;
+  exitRoutes: Array<{
+    sequenceName: string;
+    actionType: string;
+    actionName: string;
+    target: string;
+  }>;
+  intentTaskMap: Array<{
+    intentName: string;
+    taskId: string;
+    taskName: string;
+    derivedTasks: string[];
+  }>;
+  variables: Array<{ name: string; type: string }>;
+  sequences: Array<{
+    id: string;
+    name: string;
+    type: string;
+    stepCount: number;
+    steps: Array<{
+      trackingId: number | null;
+      type: string;
+      name: string;
+      detail: string | null;
+    }>;
+  }>;
 }

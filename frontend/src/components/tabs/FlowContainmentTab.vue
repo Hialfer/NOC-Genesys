@@ -1,15 +1,307 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
-import { Activity, AlertTriangle, Bot, CheckCircle2, XCircle } from "@lucide/vue";
-import type { FlowContainmentSummary, FlowContainmentItem } from "../../types";
+import { computed, ref, watch } from "vue";
+import * as XLSX from "xlsx";
+import { Activity, AlertTriangle, Bot, CheckCircle2, FileDown, GitBranch, Search, XCircle } from "@lucide/vue";
+import { fetchFlowBlueprint, fetchOrganizationFlows, isAbortError } from "../../api";
+import type {
+  FlowBlueprintResult,
+  FlowContainmentSummary,
+  FlowContainmentItem,
+  FlowListItem
+} from "../../types";
 import { formatWait } from "../../utils/formatters";
 import MetricCard from "../MetricCard.vue";
 
 const props = defineProps<{
+  organizationId: string;
   containment: FlowContainmentSummary | null;
   loading: boolean;
   error: string;
 }>();
+
+const flowsList = ref<FlowListItem[]>([]);
+const flowsLoading = ref(false);
+const flowsError = ref("");
+const selectedFlowId = ref("");
+const blueprint = ref<FlowBlueprintResult | null>(null);
+const blueprintLoading = ref(false);
+const blueprintError = ref("");
+const blueprintTab = ref<"intents" | "architecture">("intents");
+const intentSearch = ref("");
+
+let flowsController: AbortController | null = null;
+let blueprintController: AbortController | null = null;
+
+async function loadFlows(orgId: string): Promise<void> {
+  if (!orgId) return;
+  flowsController?.abort();
+  const controller = new AbortController();
+  flowsController = controller;
+  flowsLoading.value = true;
+  flowsError.value = "";
+  try {
+    const res = await fetchOrganizationFlows(orgId, controller.signal);
+    if (controller.signal.aborted) return;
+    if (!res.available) {
+      flowsList.value = [];
+      flowsError.value = res.error ?? "No se pudieron listar los flujos.";
+    } else {
+      flowsList.value = res.flows;
+      const firstBot = res.flows.find((f) => /bot/i.test(f.type)) ?? res.flows[0];
+      if (firstBot) selectedFlowId.value = firstBot.id;
+    }
+  } catch (err) {
+    if (isAbortError(err)) return;
+    flowsError.value = err instanceof Error ? err.message : "Error consultando flujos.";
+  } finally {
+    if (flowsController === controller) flowsLoading.value = false;
+  }
+}
+
+async function analyzeSelectedFlow(): Promise<void> {
+  if (!props.organizationId || !selectedFlowId.value) return;
+  blueprintController?.abort();
+  const controller = new AbortController();
+  blueprintController = controller;
+  blueprintLoading.value = true;
+  blueprintError.value = "";
+  try {
+    const res = await fetchFlowBlueprint(props.organizationId, selectedFlowId.value, controller.signal);
+    if (controller.signal.aborted) return;
+    blueprint.value = res;
+    if (!res.available) {
+      blueprintError.value = res.error ?? "No se pudo leer la configuración del flujo.";
+    }
+  } catch (err) {
+    if (isAbortError(err)) return;
+    blueprintError.value = err instanceof Error ? err.message : "Error analizando flujo.";
+  } finally {
+    if (blueprintController === controller) blueprintLoading.value = false;
+  }
+}
+
+watch(
+  () => props.organizationId,
+  (orgId) => {
+    flowsList.value = [];
+    selectedFlowId.value = "";
+    blueprint.value = null;
+    blueprintError.value = "";
+    if (orgId) void loadFlows(orgId);
+  },
+  { immediate: true }
+);
+
+const filteredIntents = computed(() => {
+  const intents = blueprint.value?.intents ?? [];
+  const q = intentSearch.value.trim().toLocaleLowerCase();
+  if (!q) return intents;
+  return intents.filter(
+    (intent) =>
+      intent.name.toLocaleLowerCase().includes(q) ||
+      intent.utterances.some((u) => u.toLocaleLowerCase().includes(q))
+  );
+});
+
+function escapeHtml(text: string): string {
+  return text
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;");
+}
+
+function triggerExcelDownload(filename: string, sheetName: string, rows: Array<Array<string | number | null | undefined>>): void {
+  const normalizedRows = rows.map((row) => row.map((cell) => (cell == null ? "" : cell)));
+  const worksheet = XLSX.utils.aoa_to_sheet(normalizedRows);
+  const colWidths = (normalizedRows[0] ?? []).map((_, colIdx) => {
+    const maxLen = normalizedRows.reduce((max, row) => {
+      const val = String(row[colIdx] ?? "");
+      return Math.max(max, Math.min(60, val.length));
+    }, 14);
+    return { wch: maxLen + 4 };
+  });
+  worksheet["!cols"] = colWidths;
+  const workbook = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(workbook, worksheet, sheetName);
+  XLSX.writeFile(workbook, filename);
+}
+
+function downloadIntentsCsv(): void {
+  const bp = blueprint.value;
+  if (!bp || !bp.available) return;
+  const rows: Array<Array<string | number | null | undefined>> = [
+    ["Intencion", "Total_Frases", "Slots", "Utterance"]
+  ];
+  for (const intent of bp.intents) {
+    const slots = intent.slots.join(" | ");
+    if (intent.utterances.length === 0) {
+      rows.push([intent.name, intent.utteranceCount, slots, ""]);
+    } else {
+      for (const u of intent.utterances) {
+        rows.push([intent.name, intent.utteranceCount, slots, u]);
+      }
+    }
+  }
+  const safeName = bp.name.replace(/[^a-zA-Z0-9_-]+/g, "_");
+  triggerExcelDownload(`${safeName}_intenciones_utterances.xlsx`, "Intenciones", rows);
+}
+
+function downloadArchitectureCsv(): void {
+  const bp = blueprint.value;
+  if (!bp || !bp.available) return;
+  const rows: Array<Array<string | number | null | undefined>> = [
+    ["Intencion (Flow: " + bp.name + ")", "Tarea Asociada", "Deriva a Task / Tarea (Jump / Call Task)"]
+  ];
+  for (const item of bp.intentTaskMap ?? []) {
+    rows.push([
+      item.intentName,
+      item.taskName,
+      item.derivedTasks.length ? item.derivedTasks.join(" | ") : "Sin derivación (Fin de tarea / Respuesta directa)"
+    ]);
+  }
+  const safeName = bp.name.replace(/[^a-zA-Z0-9_-]+/g, "_");
+  triggerExcelDownload(`${safeName}_arquitectura_logica.xlsx`, "Arquitectura", rows);
+}
+
+function openPrintWindow(title: string, bodyHtml: string): void {
+  const win = window.open("", "_blank");
+  if (!win) return;
+  win.document.write(`<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <title>${escapeHtml(title)}</title>
+  <style>
+    @page { size: A4; margin: 14mm; }
+    body { font-family: "Segoe UI", Arial, sans-serif; color: #0f172a; font-size: 10.5px; line-height: 1.45; }
+    h1 { font-size: 18px; margin: 0 0 4px; color: #0b3d94; }
+    h2 { font-size: 13px; margin: 16px 0 6px; color: #0b3d94; border-bottom: 1px solid #cbd5e1; padding-bottom: 3px; page-break-after: avoid; }
+    h3 { font-size: 11px; margin: 10px 0 4px; color: #1e293b; page-break-after: avoid; }
+    .meta { color: #475569; margin-bottom: 12px; font-size: 10px; }
+    table { width: 100%; border-collapse: collapse; margin-bottom: 10px; font-size: 9.5px; }
+    th, td { border: 1px solid #cbd5e1; padding: 4px 6px; text-align: left; vertical-align: top; }
+    th { background: #edf3fa; font-weight: 700; }
+    .chip { display: inline-block; padding: 1px 5px; margin: 1px; border: 1px solid #cbd5e1; border-radius: 3px; background: #f8fafc; font-size: 9px; }
+    code { font-family: Consolas, monospace; background: #f1f5f9; padding: 1px 4px; border-radius: 3px; }
+  </style>
+</head>
+<body>
+  ${bodyHtml}
+</body>
+</html>`);
+  win.document.close();
+  win.focus();
+  setTimeout(() => win.print(), 250);
+}
+
+function downloadIntentsPdf(): void {
+  const bp = blueprint.value;
+  if (!bp || !bp.available) return;
+  const intentsRows = bp.intents
+    .map(
+      (i) => `
+      <tr>
+        <td><strong>${escapeHtml(i.name)}</strong>${i.slots.length ? `<br/><small>Slots: ${escapeHtml(i.slots.join(", "))}</small>` : ""}</td>
+        <td>${i.utteranceCount}</td>
+        <td>${i.utterances.map((u) => `<span class="chip">${escapeHtml(u)}</span>`).join(" ") || "—"}</td>
+      </tr>`
+    )
+    .join("");
+
+  openPrintWindow(
+    `Informe 1: Intenciones y Palabras Clave — ${bp.name}`,
+    `<h1>Informe 1: Intenciones y Palabras Clave (Utterances) — ${escapeHtml(bp.name)}</h1>
+    <div class="meta">
+      Organización: <strong>${escapeHtml(props.organizationId)}</strong> · Tipo: <strong>${escapeHtml(bp.type)}</strong> ·
+      Idioma: <strong>${escapeHtml(bp.defaultLanguage ?? "—")}</strong> ·
+      Total Intenciones: <strong>${bp.intents.length}</strong> · Total Frases: <strong>${bp.totalUtterances}</strong>
+    </div>
+    ${bp.intents.length ? `<table><thead><tr><th>Intención</th><th>Frases</th><th>Palabras clave / Utterances</th></tr></thead><tbody>${intentsRows}</tbody></table>` : "<p>Este flujo no contiene intenciones NLU configuradas.</p>"}`
+  );
+}
+
+function isAgentHandoff(item: { actionType: string; actionName: string; target: string }): boolean {
+  const hay = `${item.actionType} ${item.actionName} ${item.target}`.toLocaleLowerCase();
+  return /transfertoacd|transfertouser|agente|asesor|escalat|cola|queue/i.test(hay);
+}
+
+function downloadArchitecturePdf(): void {
+  const bp = blueprint.value;
+  if (!bp || !bp.available) return;
+
+  const daRows = bp.dataActions
+    .map(
+      (d) => `
+      <tr>
+        <td>${escapeHtml(d.sequenceName)}</td>
+        <td><strong>${escapeHtml(d.dataActionName ?? d.actionName)}</strong></td>
+        <td>${escapeHtml(d.category ?? "—")}</td>
+        <td>${escapeHtml(d.outputs.join(", ") || "—")}</td>
+      </tr>`
+    )
+    .join("");
+
+  const ruleRows = bp.businessRules
+    .map(
+      (r) => `
+      <tr>
+        <td>${escapeHtml(r.sequenceName)}</td>
+        <td><strong>${escapeHtml(r.actionName)}</strong> (${escapeHtml(r.actionType)})</td>
+        <td><code>${escapeHtml(r.condition ?? "—")}</code></td>
+        <td>${escapeHtml(r.branches.join(" / ") || "—")}</td>
+      </tr>`
+    )
+    .join("");
+
+  const exitRows = bp.exitRoutes
+    .map((e) => {
+      const handoff = isAgentHandoff(e);
+      return `
+      <tr${handoff ? ' style="background:#fffbeb;"' : ""}>
+        <td>${escapeHtml(e.sequenceName)}</td>
+        <td>${escapeHtml(e.actionType)}</td>
+        <td>${escapeHtml(e.actionName)}</td>
+        <td><strong>${escapeHtml(e.target)}</strong>${handoff ? ' <span class="chip" style="background:#fef3c7;border-color:#d97706;color:#92400e;font-weight:700;">Paso a Agente / Asesor</span>' : ""}</td>
+      </tr>`;
+    })
+    .join("");
+
+  const seqBlocks = bp.sequences
+    .map(
+      (s) => `
+      <h3>${escapeHtml(s.name)} (${escapeHtml(s.type)} · ${s.stepCount} pasos)</h3>
+      ${
+        s.steps.length
+          ? `<table><thead><tr><th>#</th><th>Acción</th><th>Nombre</th><th>Detalle</th></tr></thead><tbody>${s.steps
+              .map(
+                (st, idx) =>
+                  `<tr><td>${st.trackingId ?? idx + 1}</td><td>${escapeHtml(st.type)}</td><td><strong>${escapeHtml(st.name)}</strong></td><td>${escapeHtml(st.detail ?? "—")}</td></tr>`
+              )
+              .join("")}</tbody></table>`
+          : "<p>Sin pasos registrados.</p>"
+      }`
+    )
+    .join("");
+
+  openPrintWindow(
+    `Informe 2: Arquitectura y Lógica — ${bp.name}`,
+    `<h1>Informe 2: Arquitectura y Lógica del Flujo — ${escapeHtml(bp.name)}</h1>
+    <div class="meta">
+      Organización: <strong>${escapeHtml(props.organizationId)}</strong> · Tipo: <strong>${escapeHtml(bp.type)}</strong> ·
+      Web Services / Data Actions: <strong>${bp.dataActions.length}</strong> · Reglas de negocio: <strong>${bp.businessRules.length}</strong> ·
+      Rutas de salida: <strong>${bp.exitRoutes.length}</strong> · Secuencias: <strong>${bp.sequences.length}</strong>
+    </div>
+    <h2>1. Validaciones con Servicios Externos (Web Services / Data Actions)</h2>
+    ${bp.dataActions.length ? `<table><thead><tr><th>Secuencia</th><th>Data Action</th><th>Categoría</th><th>Salidas</th></tr></thead><tbody>${daRows}</tbody></table>` : "<p>No se detectaron Data Actions.</p>"}
+    <h2>2. Reglas de Negocio y Bifurcaciones</h2>
+    ${bp.businessRules.length ? `<table><thead><tr><th>Secuencia</th><th>Nodo</th><th>Condición</th><th>Ramas</th></tr></thead><tbody>${ruleRows}</tbody></table>` : "<p>No se detectaron reglas de decisión o espera.</p>"}
+    <h2>3. Rutas de Salida y Transferencias</h2>
+    ${bp.exitRoutes.length ? `<table><thead><tr><th>Secuencia</th><th>Acción</th><th>Nombre</th><th>Destino</th></tr></thead><tbody>${exitRows}</tbody></table>` : "<p>No se detectaron rutas de salida explícitas.</p>"}
+    <h2>4. Mapa Paso a Paso por Secuencia / Tarea (${bp.sequences.length})</h2>
+    ${seqBlocks || "<p>Sin secuencias registradas.</p>"}`
+  );
+}
 
 const mediaFilter = ref<"all" | "voice" | "message" | "email">("all");
 const statusFilter = ref<"all" | "Crítico" | "Advertencia" | "Operativo">("all");
@@ -370,4 +662,151 @@ const warningFlowCount = computed(
       </article>
     </template>
   </template>
+
+  <!-- Architect Flow Inspector: Intents, Utterances, Architecture & PDF Export -->
+  <section class="panel fc-inspector-panel">
+    <div class="panel-heading">
+      <div>
+        <span class="eyebrow">ARCHITECT · INTENCIONES, UTTERANCES Y ARQUITECTURA</span>
+        <h3>Documentación e Intenciones de Flujos</h3>
+      </div>
+      <GitBranch :size="18" />
+    </div>
+
+    <div class="fc-inspector-controls">
+      <select v-model="selectedFlowId" class="fc-flow-select" :disabled="flowsLoading || !flowsList.length" aria-label="Seleccionar flujo">
+        <option value="" disabled>{{ flowsLoading ? "Cargando flujos..." : "Selecciona un flujo" }}</option>
+        <option v-for="f in flowsList" :key="f.id" :value="f.id">
+          {{ f.name }} ({{ f.type }})
+        </option>
+      </select>
+      <button type="button" class="primary-button" :disabled="!selectedFlowId || blueprintLoading" @click="analyzeSelectedFlow">
+        {{ blueprintLoading ? "Analizando..." : "Analizar flujo" }}
+      </button>
+      <button
+        v-if="blueprint && blueprint.available"
+        type="button"
+        class="tel-refresh-btn"
+        @click="downloadIntentsPdf"
+      >
+        <FileDown :size="15" /> PDF 1: Intenciones
+      </button>
+      <button
+        v-if="blueprint && blueprint.available"
+        type="button"
+        class="tel-refresh-btn"
+        @click="downloadIntentsCsv"
+      >
+        <FileDown :size="15" /> Excel 1: Intenciones
+      </button>
+      <button
+        v-if="blueprint && blueprint.available"
+        type="button"
+        class="tel-refresh-btn"
+        @click="downloadArchitecturePdf"
+      >
+        <FileDown :size="15" /> PDF 2: Arquitectura
+      </button>
+      <button
+        v-if="blueprint && blueprint.available"
+        type="button"
+        class="tel-refresh-btn"
+        @click="downloadArchitectureCsv"
+      >
+        <FileDown :size="15" /> Excel 2: Arquitectura
+      </button>
+    </div>
+
+    <div v-if="flowsError" class="table-message table-error">{{ flowsError }}</div>
+    <div v-else-if="blueprintError" class="table-message table-error">{{ blueprintError }}</div>
+
+    <template v-if="blueprint && blueprint.available">
+      <div class="fc-bp-kpis">
+        <div><span>Intenciones</span><strong>{{ blueprint.intents.length }}</strong></div>
+        <div><span>Frases / Utterances</span><strong>{{ blueprint.totalUtterances }}</strong></div>
+        <div><span>Web Services / Data Actions</span><strong>{{ blueprint.dataActions.length }}</strong></div>
+        <div><span>Reglas de negocio</span><strong>{{ blueprint.businessRules.length }}</strong></div>
+        <div><span>Rutas de salida</span><strong>{{ blueprint.exitRoutes.length }}</strong></div>
+        <div><span>Secuencias / Tareas</span><strong>{{ blueprint.sequences.length }}</strong></div>
+      </div>
+
+      <div class="fc-bp-tabs">
+        <button type="button" class="tel-window-btn" :class="{ active: blueprintTab === 'intents' }" @click="blueprintTab = 'intents'">
+          Intenciones y Palabras Clave ({{ blueprint.intents.length }})
+        </button>
+        <button type="button" class="tel-window-btn" :class="{ active: blueprintTab === 'architecture' }" @click="blueprintTab = 'architecture'">
+          Arquitectura, Web Services y Reglas
+        </button>
+        <div v-if="blueprintTab === 'intents'" class="fc-intent-search">
+          <Search :size="14" />
+          <input v-model="intentSearch" type="search" placeholder="Verificar frase o palabra clave..." />
+        </div>
+      </div>
+
+      <div v-if="blueprintTab === 'intents'">
+        <div v-if="!filteredIntents.length" class="table-message">
+          {{ blueprint.intents.length ? "Ninguna intención coincide con la frase buscada." : "Este flujo no tiene intenciones NLU configuradas." }}
+        </div>
+        <div v-else class="fc-intents-list">
+          <div v-for="intent in filteredIntents" :key="intent.id" class="fc-intent-card">
+            <div class="fc-intent-head">
+              <strong>{{ intent.name }}</strong>
+              <span class="tel-mini-chip">{{ intent.utteranceCount }} frases</span>
+            </div>
+            <div v-if="intent.slots.length" class="fc-intent-slots">
+              Slots: {{ intent.slots.join(", ") }}
+            </div>
+            <div class="fc-utterance-chips">
+              <span
+                v-for="(u, idx) in intent.utterances"
+                :key="`${intent.id}-${idx}`"
+                class="tel-dnis-chip"
+                :class="{ 'dnis-live': intentSearch.trim() && u.toLocaleLowerCase().includes(intentSearch.trim().toLocaleLowerCase()) }"
+              >
+                {{ u }}
+              </span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div v-else class="fc-arch-sections">
+        <div v-if="blueprint.dataActions.length">
+          <h4>Web Services / Data Actions ({{ blueprint.dataActions.length }})</h4>
+          <div class="fc-arch-list">
+            <div v-for="(da, idx) in blueprint.dataActions" :key="`da-${idx}`" class="fc-arch-item">
+              <strong>{{ da.dataActionName ?? da.actionName }}</strong>
+              <span>Secuencia: {{ da.sequenceName }}{{ da.category ? ` · ${da.category}` : "" }}</span>
+            </div>
+          </div>
+        </div>
+        <div v-if="blueprint.businessRules.length">
+          <h4>Reglas de negocio y bifurcaciones ({{ blueprint.businessRules.length }})</h4>
+          <div class="fc-arch-list">
+            <div v-for="(rule, idx) in blueprint.businessRules" :key="`rule-${idx}`" class="fc-arch-item">
+              <strong>{{ rule.actionName }} ({{ rule.actionType }})</strong>
+              <span>Secuencia: {{ rule.sequenceName }}{{ rule.condition ? ` · Condición: ${rule.condition}` : "" }}{{ rule.branches.length ? ` · Ramas: ${rule.branches.join(" / ")}` : "" }}</span>
+            </div>
+          </div>
+        </div>
+        <div v-if="blueprint.exitRoutes.length">
+          <h4>Rutas de salida y transferencias ({{ blueprint.exitRoutes.length }})</h4>
+          <div class="fc-arch-list">
+            <div
+              v-for="(ex, idx) in blueprint.exitRoutes"
+              :key="`ex-${idx}`"
+              class="fc-arch-item"
+              :class="{ 'is-agent-handoff': isAgentHandoff(ex) }"
+            >
+              <div class="fc-exit-head">
+                <strong>{{ ex.target }}</strong>
+                <span v-if="isAgentHandoff(ex)" class="fc-agent-badge">Paso a Agente / Asesor</span>
+              </div>
+              <span>{{ ex.sequenceName }} · {{ ex.actionType }} ({{ ex.actionName }})</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </template>
+  </section>
 </template>

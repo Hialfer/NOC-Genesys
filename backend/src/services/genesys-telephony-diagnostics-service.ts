@@ -138,6 +138,7 @@ export interface TelephonyDiagnosticsResult {
   windowHours: number;
   available: boolean;
   forbidden: boolean;
+  sipTraceForbidden?: boolean;
   error: string | null;
   note: string;
   activeVoiceTotal: number;
@@ -1358,7 +1359,7 @@ async function computeTelephonyDiagnostics(
   });
 
   const externalTrunks = trunksList.filter((t) => t.trunkType === "EXTERNAL");
-  const trunkTraffic = await resolveTrunkTraffic({
+  const { trunkTraffic, sipTraceForbidden } = await resolveTrunkTrafficWithMeta({
     organizationId,
     activeRecords,
     records: externalCallRecords,
@@ -1436,6 +1437,7 @@ async function computeTelephonyDiagnostics(
     windowHours,
     available: true,
     forbidden: false,
+    sipTraceForbidden,
     error: null,
     note: "Genesys Analytics mediaEndpointStats no expone jitterMs nativo; usa maxLatencyMs, minMos, packetLoss, invalid/underrun/overrun packets y correlación por tramo.",
     activeVoiceTotal,
@@ -1652,6 +1654,19 @@ function resolveByNumberPlanOrRoute(params: {
   if (enabledTrunks.length === 1) {
     return { trunkId: enabledTrunks[0]!.trunkId, method: "Única troncal" };
   }
+
+  // Multi-trunk fallback (e.g. Primary/Secondary SBC without siptraces permission):
+  // prefer the primary trunk referenced by enabled outbound routes, or first enabled external trunk
+  const primaryRouteTrunkId = outboundRoutes
+    .filter((r) => r.enabled)
+    .flatMap((r) => r.externalTrunkBaseIds)
+    .find((id) => enabledById.has(id));
+  if (primaryRouteTrunkId) {
+    return { trunkId: primaryRouteTrunkId, method: "Ruta Saliente" };
+  }
+  if (enabledTrunks.length > 0) {
+    return { trunkId: enabledTrunks[0]!.trunkId, method: "Ruta Saliente" };
+  }
   return null;
 }
 
@@ -1664,7 +1679,7 @@ const METHOD_PRIORITY: Record<TrunkTrafficSummary["attributionMethod"], number> 
   "Sin tráfico detectado": 0
 };
 
-async function resolveTrunkTraffic(params: {
+async function resolveTrunkTrafficWithMeta(params: {
   organizationId: string;
   activeRecords: Array<{
     conversationId: string;
@@ -1696,9 +1711,9 @@ async function resolveTrunkTraffic(params: {
   outboundRoutes: CachedOutboundRoute[];
   sitePlans: SiteNumberPlanContext[];
   signal?: AbortSignal;
-}): Promise<TrunkTrafficSummary[]> {
+}): Promise<{ trunkTraffic: TrunkTrafficSummary[]; sipTraceForbidden: boolean }> {
   const { organizationId, activeRecords, records, externalTrunks, outboundRoutes, sitePlans, signal } = params;
-  if (externalTrunks.length === 0) return [];
+  if (externalTrunks.length === 0) return { trunkTraffic: [], sipTraceForbidden: false };
 
   const routeKeyOf = (rec: { direction: "inbound" | "outbound"; dnis: string; ani: string }) => {
     const aniPref = inferCountryPrefixFromDigits(normalizeDigits(rec.ani)) ?? "";
@@ -1733,7 +1748,7 @@ async function resolveTrunkTraffic(params: {
     const cached = routeTrunkCache.get(`${organizationId}|${key}`);
     if (cached && cached.expiresAt > nowMs) {
       routeResolution.set(key, { trunkId: cached.trunkId, method: cached.method });
-    } else if (uncachedGroups.length < 10) {
+    } else if (uncachedGroups.length < 15) {
       uncachedGroups.push([key, entry.samples]);
     }
   }
@@ -1893,7 +1908,7 @@ async function resolveTrunkTraffic(params: {
     }
   }
 
-  return externalTrunks
+  const trunkTraffic = externalTrunks
     .map((trunk): TrunkTrafficSummary => {
       const agg = aggByTrunkId.get(trunk.trunkId)!;
       const activeTotal = agg.activeInbound + agg.activeOutbound;
@@ -1942,6 +1957,7 @@ async function resolveTrunkTraffic(params: {
       };
     })
     .sort((a, b) => b.activeTotal - a.activeTotal || b.totalCalls - a.totalCalls || a.trunkName.localeCompare(b.trunkName));
+  return { trunkTraffic, sipTraceForbidden: sipForbidden };
 }
 
 function computeIsolationVerdict(params: {

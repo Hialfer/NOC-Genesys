@@ -179,6 +179,7 @@ export interface ConversationDiagnosis {
         start: string | null;
         end: string | null;
         queueId: string | null;
+        queueName: string | null;
         disconnectType: string | null;
         wrapUpCode: string | null;
       }>;
@@ -1214,8 +1215,13 @@ export async function diagnoseConversation(
     fetchConversationRecordings(organizationId, conversationId)
   ]);
 
-  const sipTrace = await fetchSipTrace(organizationId, conversationId, startDate, endDate, trunkConfiguredIps);
+  const queueNameById = new Map<string, string>();
+  queueIds.slice(0, 15).forEach((qid, idx) => {
+    const qname = queueNames[idx];
+    if (qname) queueNameById.set(qid, qname);
+  });
 
+  const sipTrace = await fetchSipTrace(organizationId, conversationId, startDate, endDate, trunkConfiguredIps);
   const duration =
     startDate && endDate
       ? Math.max(0, Math.round((new Date(endDate).getTime() - new Date(startDate).getTime()) / 1000))
@@ -1296,6 +1302,10 @@ export async function diagnoseConversation(
             start: typeof segment.segmentStart === "string" ? segment.segmentStart : null,
             end: typeof segment.segmentEnd === "string" ? segment.segmentEnd : null,
             queueId: typeof segment.queueId === "string" ? segment.queueId : null,
+            queueName:
+              typeof segment.queueId === "string"
+                ? (queueNameById.get(segment.queueId) ?? segment.queueId)
+                : null,
             disconnectType:
               typeof segment.disconnectType === "string" ? segment.disconnectType : null,
             wrapUpCode: typeof segment.wrapUpCode === "string" ? segment.wrapUpCode : null

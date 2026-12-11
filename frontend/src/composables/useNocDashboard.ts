@@ -1,10 +1,6 @@
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
-import { fetchMonitoring, fetchOrganizations, fetchWallboard } from "../api";
+import { fetchMonitoring, fetchOrganizations, fetchWallboard, isAbortError } from "../api";
 import type { MonitoringSnapshot, Organization, WallboardCard } from "../types";
-
-function isAbortError(error: unknown): boolean {
-  return error instanceof DOMException && error.name === "AbortError";
-}
 
 export function useNocDashboard() {
   const organizations = ref<Organization[]>([]);

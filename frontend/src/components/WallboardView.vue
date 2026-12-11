@@ -94,6 +94,10 @@ const globalTotals = computed(() => {
     if (card.availability.queueObservations) {
       queueOrgs++;
       waiting += card.waitingInteractions;
+    }
+    if (card.inboundRealTimeCalls !== null && card.outboundRealTimeCalls !== null) {
+      interacting += card.inboundRealTimeCalls + card.outboundRealTimeCalls;
+    } else if (card.availability.queueObservations) {
       interacting += card.interactingCalls;
     }
 
@@ -269,6 +273,13 @@ function unavailableSources(card: WallboardCard): string[] {
   return sources;
 }
 
+function cardActiveCalls(card: WallboardCard): number | null {
+  if (card.inboundRealTimeCalls !== null && card.outboundRealTimeCalls !== null) {
+    return card.inboundRealTimeCalls + card.outboundRealTimeCalls;
+  }
+  if (card.availability.queueObservations) return card.interactingCalls;
+  return null;
+}
 function trafficScale(card: WallboardCard): number {
   return Math.max(1, card.offeredCalls, card.answeredCalls + card.abandonedCalls);
 }
@@ -583,7 +594,7 @@ function trafficScale(card: WallboardCard): number {
             </div>
             <div class="wb-kpi-box">
               <span>Activas</span>
-              <strong>{{ org.availability.queueObservations ? org.interactingCalls : "—" }}</strong>
+              <strong>{{ cardActiveCalls(org) ?? "—" }}</strong>
             </div>
             <div class="wb-kpi-box">
               <span :title="org.availability.realTimeSampleTruncated ? `Muestra de ${org.availability.realTimeSampleSize} de ${org.availability.realTimeSampleTotal ?? 'total desconocido'} interacciones` : 'Métrica de calidad de voz de las interacciones consultadas'">

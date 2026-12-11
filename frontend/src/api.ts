@@ -3,7 +3,9 @@ import type {
   CertificateAuthority,
   ConversationDiagnosis,
   DataActionsData,
+  FlowBlueprintResult,
   FlowContainmentSummary,
+  FlowListResult,
   MonitoringSnapshot,
   Organization,
   RunbooksData,
@@ -20,6 +22,10 @@ let memoryApiToken = "";
 
 export function setApiToken(token: string): void {
   memoryApiToken = token.trim();
+}
+
+export function isAbortError(error: unknown): boolean {
+  return error instanceof DOMException && error.name === "AbortError";
 }
 
 export function getApiToken(): string {
@@ -118,6 +124,29 @@ export async function fetchFlowContainment(
 ): Promise<FlowContainmentSummary> {
   const result = await request<{ data: FlowContainmentSummary }>(
     `/api/flow-containment?organizationId=${encodeURIComponent(organizationId)}`,
+    signal
+  );
+  return result.data;
+}
+
+export async function fetchOrganizationFlows(
+  organizationId: string,
+  signal?: AbortSignal
+): Promise<FlowListResult> {
+  const result = await request<{ data: FlowListResult }>(
+    `/api/flows?organizationId=${encodeURIComponent(organizationId)}`,
+    signal
+  );
+  return result.data;
+}
+
+export async function fetchFlowBlueprint(
+  organizationId: string,
+  flowId: string,
+  signal?: AbortSignal
+): Promise<FlowBlueprintResult> {
+  const result = await request<{ data: FlowBlueprintResult }>(
+    `/api/flows/${encodeURIComponent(flowId)}/blueprint?organizationId=${encodeURIComponent(organizationId)}`,
     signal
   );
   return result.data;

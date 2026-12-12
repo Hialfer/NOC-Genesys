@@ -896,6 +896,7 @@ async function computeTelephonyDiagnostics(
     let extAni = "";
     let extDir: "inbound" | "outbound" = dir;
     let hasExternal = false;
+    const activeExternalDirections = new Set<"inbound" | "outbound">();
     const activeEdgeIds = new Set<string>();
 
     for (const p of conv.participants ?? []) {
@@ -907,15 +908,21 @@ async function computeTelephonyDiagnostics(
         if (isSessActive && s.edgeId) {
           activeEdgeIds.add(s.edgeId);
         }
-        if (isExt) {
+        if (isExt && isSessActive) {
           hasExternal = true;
           const rawDnis = (s.sessionDnis ?? s.dnis ?? "").trim();
           if (rawDnis && !extDnis) extDnis = rawDnis.replace(/^tel:/i, "");
           const rawAni = (s.ani ?? "").trim();
           if (rawAni && !extAni) extAni = rawAni.replace(/^tel:/i, "");
-          if (s.direction === "outbound") extDir = "outbound";
+          if (s.direction === "inbound" || s.direction === "outbound") {
+            activeExternalDirections.add(s.direction);
+          }
         }
       }
+    }
+
+    if (activeExternalDirections.size === 1) {
+      for (const activeDirection of activeExternalDirections) extDir = activeDirection;
     }
 
     for (const eid of activeEdgeIds) {

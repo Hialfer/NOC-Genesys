@@ -327,6 +327,9 @@ export interface WallboardCard {
     onCall: number;
     onBreak: number;
     acw: number;
+    onQueue: number;
+    offQueue: number;
+    interactingOffline: number;
   };
   mosAverage: number | null;
   latencyMs: number | null;
@@ -387,7 +390,15 @@ export interface MonitoringSnapshot {
     inboundRealTimeCalls: number | null;
     outboundRealTimeCalls: number | null;
     realTimeCallsError: string | null;
-    agents: { available: number; onCall: number; onBreak: number; acw: number };
+    agents: {
+      available: number;
+      onCall: number;
+      onBreak: number;
+      acw: number;
+      onQueue: number;
+      offQueue: number;
+      interactingOffline: number;
+    };
   };
   criticalQueues: Array<{
     queueId: string;

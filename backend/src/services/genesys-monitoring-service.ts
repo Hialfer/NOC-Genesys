@@ -7,6 +7,9 @@ interface PresenceSummary {
   onCall: number;
   onBreak: number;
   acw: number;
+  onQueue: number;
+  offQueue: number;
+  interactingOffline: number;
 }
 
 interface EdgeSummary {
@@ -97,11 +100,30 @@ export async function getRealPresence(organizationId: string, signal?: AbortSign
     routingStatus?: { status?: string };
   }>(organizationId, "/api/v2/users?pageSize=500&expand=presence,routingStatus", 100, signal);
 
-  const result: PresenceSummary = { available: 0, onCall: 0, onBreak: 0, acw: 0 };
+  const result: PresenceSummary = {
+    available: 0,
+    onCall: 0,
+    onBreak: 0,
+    acw: 0,
+    onQueue: 0,
+    offQueue: 0,
+    interactingOffline: 0
+  };
   for (const user of users) {
     const presence = user.presence?.presenceDefinition?.systemPresence?.toLocaleLowerCase();
     const routingStatus = user.routingStatus?.status?.toLocaleLowerCase();
     if (!routingStatus) continue;
+    if (
+      routingStatus === "idle" ||
+      routingStatus === "interacting" ||
+      routingStatus === "communicating" ||
+      routingStatus === "not_responding" ||
+      routingStatus === "after_call_work" ||
+      routingStatus === "acw"
+    ) {
+      result.onQueue++;
+    }
+    if (routingStatus === "off_queue") result.offQueue++;
     if (presence?.includes("meal") || presence?.includes("break")) {
       result.onBreak++;
     } else if (
@@ -109,6 +131,7 @@ export async function getRealPresence(organizationId: string, signal?: AbortSign
       routingStatus === "communicating"
     ) {
       result.onCall++;
+      if (presence === "offline") result.interactingOffline++;
     } else if (
       routingStatus === "after_call_work" ||
       routingStatus === "acw"

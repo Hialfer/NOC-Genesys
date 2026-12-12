@@ -9,6 +9,10 @@ import type {
   FlowContainmentItem,
   FlowListItem
 } from "../../types";
+import {
+  analyzeConversationExport,
+  type ConversationIntentAnalysis
+} from "../../utils/conversation-intent-analysis";
 import { formatWait } from "../../utils/formatters";
 import MetricCard from "../MetricCard.vue";
 
@@ -28,6 +32,9 @@ const blueprintLoading = ref(false);
 const blueprintError = ref("");
 const blueprintTab = ref<"intents" | "architecture">("intents");
 const intentSearch = ref("");
+const conversationAnalysis = ref<ConversationIntentAnalysis | null>(null);
+const conversationAnalysisError = ref("");
+const conversationAnalysisLoading = ref(false);
 
 let flowsController: AbortController | null = null;
 let blueprintController: AbortController | null = null;
@@ -65,6 +72,9 @@ async function analyzeSelectedFlow(): Promise<void> {
   blueprintController = controller;
   blueprintLoading.value = true;
   blueprintError.value = "";
+  blueprint.value = null;
+  conversationAnalysis.value = null;
+  conversationAnalysisError.value = "";
   try {
     const res = await fetchFlowBlueprint(props.organizationId, selectedFlowId.value, controller.signal);
     if (controller.signal.aborted) return;
@@ -87,10 +97,21 @@ watch(
     selectedFlowId.value = "";
     blueprint.value = null;
     blueprintError.value = "";
+    conversationAnalysis.value = null;
+    conversationAnalysisError.value = "";
     if (orgId) void loadFlows(orgId);
   },
   { immediate: true }
 );
+
+watch(selectedFlowId, () => {
+  blueprintController?.abort();
+  conversationAnalysis.value = null;
+  conversationAnalysisError.value = "";
+  if (blueprint.value?.flowId !== selectedFlowId.value) {
+    blueprint.value = null;
+  }
+});
 
 const filteredIntents = computed(() => {
   const intents = blueprint.value?.intents ?? [];
@@ -111,7 +132,12 @@ function escapeHtml(text: string): string {
     .replaceAll('"', "&quot;");
 }
 
-function triggerExcelDownload(filename: string, sheetName: string, rows: Array<Array<string | number | null | undefined>>): void {
+function triggerExcelDownload(
+  filename: string,
+  sheetName: string,
+  rows: Array<Array<string | number | null | undefined>>,
+  extraSheets: Array<{ name: string; rows: Array<Array<string | number | null | undefined>> }> = []
+): void {
   const normalizedRows = rows.map((row) => row.map((cell) => (cell == null ? "" : cell)));
   const worksheet = XLSX.utils.aoa_to_sheet(normalizedRows);
   const colWidths = (normalizedRows[0] ?? []).map((_, colIdx) => {
@@ -124,7 +150,91 @@ function triggerExcelDownload(filename: string, sheetName: string, rows: Array<A
   worksheet["!cols"] = colWidths;
   const workbook = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(workbook, worksheet, sheetName);
+  for (const extraSheet of extraSheets) {
+    const extraWorksheet = XLSX.utils.aoa_to_sheet(
+      extraSheet.rows.map((row) => row.map((cell) => (cell == null ? "" : cell)))
+    );
+    XLSX.utils.book_append_sheet(workbook, extraWorksheet, extraSheet.name);
+  }
   XLSX.writeFile(workbook, filename);
+}
+
+function getConversationAnalysisRows(): Array<Array<string | number>> {
+  const analysis = conversationAnalysis.value;
+  if (!analysis) return [];
+  return [
+    [
+      "Conversation ID",
+      "Session ID",
+      "Utterance",
+      "Intent analizado",
+      "Intent Confidence",
+      "Validación de intent",
+      "Paso a asesor",
+      "Evidencia"
+    ],
+    ...analysis.rows.map((row) => [
+      row.conversationId,
+      row.sessionId,
+      row.utterance,
+      row.intentName,
+      row.intentConfidence,
+      row.intentStatus,
+      row.handoffStatus,
+      row.handoffEvidence
+    ])
+  ];
+}
+
+function getConversationSummaryRows(): Array<Array<string | number>> {
+  const analysis = conversationAnalysis.value;
+  if (!analysis) return [];
+  return [
+    ["Intent", "Utterances", "Sesiones con paso a asesor"],
+    ...analysis.intentBreakdown.map((item) => [
+      item.intentName,
+      item.utteranceCount,
+      item.handoffSessionCount
+    ])
+  ];
+}
+
+async function loadConversationExport(event: Event): Promise<void> {
+  const input = event.target as HTMLInputElement;
+  const file = input.files?.[0];
+  if (!file || !blueprint.value?.available) return;
+
+  const activeFlowId = selectedFlowId.value;
+  conversationAnalysisLoading.value = true;
+  conversationAnalysisError.value = "";
+  conversationAnalysis.value = null;
+  try {
+    const activeBlueprint = blueprint.value;
+    if (!activeBlueprint?.available) {
+      throw new Error("Analiza primero la configuración del flujo seleccionado.");
+    }
+    const workbook = XLSX.read(await file.arrayBuffer(), { type: "array" });
+    if (selectedFlowId.value !== activeFlowId || blueprint.value?.flowId !== activeFlowId) return;
+    const firstSheetName = workbook.SheetNames[0];
+    const sheet = firstSheetName ? workbook.Sheets[firstSheetName] : undefined;
+    if (!sheet) throw new Error("El archivo no contiene una hoja con datos.");
+    const records = XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet, {
+      defval: "",
+      raw: false
+    });
+    conversationAnalysis.value = analyzeConversationExport(records, activeBlueprint.intents);
+  } catch (error) {
+    conversationAnalysisError.value =
+      error instanceof Error ? error.message : "No se pudo analizar el archivo.";
+  } finally {
+    conversationAnalysisLoading.value = false;
+    input.value = "";
+  }
+}
+
+function clearConversationAnalysis(): void {
+  conversationAnalysis.value = null;
+  conversationAnalysisError.value = "";
 }
 
 function downloadIntentsCsv(): void {
@@ -144,7 +254,19 @@ function downloadIntentsCsv(): void {
     }
   }
   const safeName = bp.name.replace(/[^a-zA-Z0-9_-]+/g, "_");
-  triggerExcelDownload(`${safeName}_intenciones_utterances.xlsx`, "Intenciones", rows);
+  const analysisRows = getConversationAnalysisRows();
+  const summaryRows = getConversationSummaryRows();
+  triggerExcelDownload(
+    `${safeName}_intenciones_utterances.xlsx`,
+    "Intenciones",
+    rows,
+    analysisRows.length
+      ? [
+          { name: "Resumen por intent", rows: summaryRows },
+          { name: "Análisis conversaciones", rows: analysisRows }
+        ]
+      : []
+  );
 }
 
 function downloadArchitectureCsv(): void {
@@ -208,6 +330,20 @@ function downloadIntentsPdf(): void {
       </tr>`
     )
     .join("");
+  const analysis = conversationAnalysis.value;
+  const analysisRows = analysis?.rows
+    .map(
+      (row) => `
+      <tr>
+        <td>${escapeHtml(row.conversationId || "—")}</td>
+        <td>${escapeHtml(row.sessionId || "—")}</td>
+        <td>${escapeHtml(row.utterance)}</td>
+        <td>${escapeHtml(row.intentName)}<br/><small>${escapeHtml(row.intentStatus)}</small></td>
+        <td>${escapeHtml(row.intentConfidence || "—")}</td>
+        <td>${escapeHtml(row.handoffStatus)}${row.handoffEvidence ? `<br/><small>${escapeHtml(row.handoffEvidence)}</small>` : ""}</td>
+      </tr>`
+    )
+    .join("");
 
   openPrintWindow(
     `Informe 1: Intenciones y Palabras Clave — ${bp.name}`,
@@ -217,7 +353,21 @@ function downloadIntentsPdf(): void {
       Idioma: <strong>${escapeHtml(bp.defaultLanguage ?? "—")}</strong> ·
       Total Intenciones: <strong>${bp.intents.length}</strong> · Total Frases: <strong>${bp.totalUtterances}</strong>
     </div>
-    ${bp.intents.length ? `<table><thead><tr><th>Intención</th><th>Frases</th><th>Palabras clave / Utterances</th></tr></thead><tbody>${intentsRows}</tbody></table>` : "<p>Este flujo no contiene intenciones NLU configuradas.</p>"}`
+    ${bp.intents.length ? `<table><thead><tr><th>Intención</th><th>Frases</th><th>Palabras clave / Utterances</th></tr></thead><tbody>${intentsRows}</tbody></table>` : "<p>Este flujo no contiene intenciones NLU configuradas.</p>"}
+    ${
+      analysis
+        ? `<h2>Análisis de utterances de conversaciones</h2>
+          <div class="meta">Conversaciones: <strong>${analysis.conversationCount}</strong> · Sesiones: <strong>${analysis.sessionCount}</strong> ·
+          Coincidencias exactas de intent/utterance: <strong>${analysis.matchedIntentCount}</strong> · Sesiones con paso a asesor detectado: <strong>${analysis.handoffSessionCount}</strong></div>
+          <p>La intención se valida contra el catálogo del flujo y sus utterances exactas. El paso a asesor se identifica por señales de transferencia en las acciones del export.</p>
+          <h3>Resumen por intent</h3>
+          <table><thead><tr><th>Intent</th><th>Utterances</th><th>Sesiones con paso a asesor</th></tr></thead><tbody>${analysis.intentBreakdown
+            .map((item) => `<tr><td>${escapeHtml(item.intentName)}</td><td>${item.utteranceCount}</td><td>${item.handoffSessionCount}</td></tr>`)
+            .join("")}</tbody></table>
+          <h3>Detalle de conversaciones</h3>
+          <table><thead><tr><th>Conversation ID</th><th>Session ID</th><th>Utterance</th><th>Intent / Validación</th><th>Confianza</th><th>Transferencia</th></tr></thead><tbody>${analysisRows}</tbody></table>`
+        : ""
+    }`
   );
 }
 
@@ -699,6 +849,15 @@ const warningFlowCount = computed(
       >
         <FileDown :size="15" /> Excel 1: Intenciones
       </button>
+      <label v-if="blueprint && blueprint.available" class="tel-refresh-btn fc-upload-button">
+        {{ conversationAnalysisLoading ? "Analizando export..." : "Analizar export de chat" }}
+        <input
+          type="file"
+          accept=".csv,.xlsx,.xls"
+          :disabled="conversationAnalysisLoading"
+          @change="loadConversationExport"
+        />
+      </label>
       <button
         v-if="blueprint && blueprint.available"
         type="button"
@@ -729,6 +888,73 @@ const warningFlowCount = computed(
         <div><span>Rutas de salida</span><strong>{{ blueprint.exitRoutes.length }}</strong></div>
         <div><span>Secuencias / Tareas</span><strong>{{ blueprint.sequences.length }}</strong></div>
       </div>
+
+      <section class="fc-conversation-analysis" aria-labelledby="fc-conversation-analysis-title">
+        <div class="fc-analysis-heading">
+          <div>
+            <h4 id="fc-conversation-analysis-title">Análisis de utterances por conversación</h4>
+            <p>
+              Carga un export CSV o Excel. Se usan Conversation ID y Session ID para relacionar
+              cada utterance con su intent y las señales de paso a asesor.
+            </p>
+          </div>
+          <button
+            v-if="conversationAnalysis"
+            type="button"
+            class="tel-window-btn"
+            @click="clearConversationAnalysis"
+          >
+            Limpiar análisis
+          </button>
+        </div>
+        <div v-if="conversationAnalysisError" class="table-message table-error">
+          {{ conversationAnalysisError }}
+        </div>
+        <template v-if="conversationAnalysis">
+          <div class="fc-analysis-kpis">
+            <div><span>Conversaciones</span><strong>{{ conversationAnalysis.conversationCount }}</strong></div>
+            <div><span>Sesiones</span><strong>{{ conversationAnalysis.sessionCount }}</strong></div>
+            <div><span>Utterances con coincidencia exacta</span><strong>{{ conversationAnalysis.matchedIntentCount }}</strong></div>
+            <div><span>Sesiones con paso a asesor</span><strong>{{ conversationAnalysis.handoffSessionCount }}</strong></div>
+          </div>
+          <p class="fc-analysis-note">
+            El intent del export se valida contra el catálogo del flujo. Si no viene informado,
+            solo se sugiere un intent ante una coincidencia exacta de utterance; las transferencias
+            se marcan por señales en Ask Action, Flow Invocation, Tool Call o Data Action.
+          </p>
+          <div class="fc-analysis-table-wrap">
+            <table class="fc-analysis-table">
+              <thead>
+                <tr>
+                  <th>Conversation ID</th>
+                  <th>Session ID</th>
+                  <th>Utterance</th>
+                  <th>Intent</th>
+                  <th>Validación</th>
+                  <th>Confianza</th>
+                  <th>Paso a asesor</th>
+                  <th>Evidencia</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="(row, index) in conversationAnalysis.rows" :key="`${row.conversationId}-${row.sessionId}-${index}`">
+                  <td>{{ row.conversationId || "—" }}</td>
+                  <td>{{ row.sessionId || "—" }}</td>
+                  <td>{{ row.utterance }}</td>
+                  <td>{{ row.intentName }}</td>
+                  <td>{{ row.intentStatus }}</td>
+                  <td>{{ row.intentConfidence || "—" }}</td>
+                  <td>{{ row.handoffStatus }}</td>
+                  <td>{{ row.handoffEvidence || "—" }}</td>
+                </tr>
+                <tr v-if="!conversationAnalysis.rows.length">
+                  <td colspan="8">El archivo no contiene filas con una utterance.</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </template>
+      </section>
 
       <div class="fc-bp-tabs">
         <button type="button" class="tel-window-btn" :class="{ active: blueprintTab === 'intents' }" @click="blueprintTab = 'intents'">

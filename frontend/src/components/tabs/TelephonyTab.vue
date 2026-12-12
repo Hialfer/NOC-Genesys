@@ -230,16 +230,16 @@ function legSummaryCards(leg: LegMediaSummary) {
   <!-- Operational Traffic KPIs -->
   <div class="metrics-grid">
     <MetricCard
-      label="Entrantes activas"
+      label="Entrantes en curso"
       :value="snapshot.summary.inboundRealTimeCalls ?? (snapshot.availability.realTimeCallsForbidden ? 'Sin permisos' : 'Sin datos')"
-      :detail="snapshot.availability.analytics ? `${snapshot.summary.inboundCalls} en últimas 24 h` : (snapshot.availability.analyticsForbidden ? 'Sin permisos de Analytics 24 h' : 'Sin datos de Analytics 24 h')"
+      :detail="snapshot.availability.analytics ? `${snapshot.summary.inboundCalls} llamadas conectadas en las últimas 24 h` : (snapshot.availability.analyticsForbidden ? 'Sin permisos de Analytics 24 h' : 'Sin datos de Analytics 24 h')"
       :icon="PhoneIncoming"
       tone="green"
     />
     <MetricCard
-      label="Salientes activas"
+      label="Salientes en curso"
       :value="snapshot.summary.outboundRealTimeCalls ?? (snapshot.availability.realTimeCallsForbidden ? 'Sin permisos' : 'Sin datos')"
-      :detail="snapshot.availability.analytics ? `${snapshot.summary.outboundCalls} en últimas 24 h` : (snapshot.availability.analyticsForbidden ? 'Sin permisos de Analytics 24 h' : 'Sin datos de Analytics 24 h')"
+      :detail="snapshot.availability.analytics ? `${snapshot.summary.outboundCalls} llamadas conectadas en las últimas 24 h` : (snapshot.availability.analyticsForbidden ? 'Sin permisos de Analytics 24 h' : 'Sin datos de Analytics 24 h')"
       :icon="PhoneOutgoing"
       tone="cyan"
     />

@@ -73,7 +73,15 @@ async function computeMonitoringSnapshot(organizationId: string): Promise<Monito
     getIntegrationsAlerts(organizationId)
   ]);
 
-  let agents = { available: 0, onCall: 0, onBreak: 0, acw: 0 };
+  let agents = {
+    available: 0,
+    onCall: 0,
+    onBreak: 0,
+    acw: 0,
+    onQueue: 0,
+    offQueue: 0,
+    interactingOffline: 0
+  };
   let presenceAvailable = false;
   if (presenceResult.status === "fulfilled") {
     agents = presenceResult.value;

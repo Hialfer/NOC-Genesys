@@ -209,20 +209,20 @@ const alertsStatus = computed<ServiceStatus>(() => {
       <div v-else class="metric-detail">{{ snapshot.availability.queueObservations ? "Sin llamadas en espera" : "Mayor tiempo en cola" }}</div>
     </article>
     <article class="metric-card summary-kpi tone-green">
-      <div class="metric-heading"><span>Entrantes activas</span><Headphones :size="17" /></div>
+      <div class="metric-heading"><span>Entrantes en curso</span><Headphones :size="17" /></div>
       <div class="summary-kpi-main">
         <div class="metric-value">{{ snapshot.summary.inboundRealTimeCalls ?? (snapshot.availability.realTimeCallsForbidden ? "Sin permisos" : "Sin datos") }}</div>
-        <div v-if="snapshot.availability.realTimeCalls && activeCallsTotal !== null" class="summary-ring" :style="ringStyle(inboundShare, 'var(--green)')" role="img" :aria-label="`${inboundShare.toFixed(1)}% de llamadas activas son entrantes`"></div>
+        <div v-if="snapshot.availability.realTimeCalls && activeCallsTotal !== null" class="summary-ring" :style="ringStyle(inboundShare, 'var(--green)')" role="img" :aria-label="`${inboundShare.toFixed(1)}% de las llamadas en curso son entrantes`"></div>
       </div>
-      <div class="metric-detail">{{ activeCallsTotal === null ? "Actividad en tiempo real" : activeCallsTotal === 0 ? "Sin llamadas activas" : `${inboundShare.toFixed(1)}% del tráfico activo` }}</div>
+      <div class="metric-detail">{{ activeCallsTotal === null ? "Actividad en tiempo real" : activeCallsTotal === 0 ? "Sin llamadas en curso" : `${inboundShare.toFixed(1)}% del tráfico en curso` }}</div>
     </article>
     <article class="metric-card summary-kpi tone-cyan">
-      <div class="metric-heading"><span>Salientes activas</span><Activity :size="17" /></div>
+      <div class="metric-heading"><span>Salientes en curso</span><Activity :size="17" /></div>
       <div class="summary-kpi-main">
         <div class="metric-value">{{ snapshot.summary.outboundRealTimeCalls ?? (snapshot.availability.realTimeCallsForbidden ? "Sin permisos" : "Sin datos") }}</div>
-        <div v-if="snapshot.availability.realTimeCalls && activeCallsTotal !== null" class="summary-ring" :style="ringStyle(outboundShare, 'var(--cyan)')" role="img" :aria-label="`${outboundShare.toFixed(1)}% de llamadas activas son salientes`"></div>
+        <div v-if="snapshot.availability.realTimeCalls && activeCallsTotal !== null" class="summary-ring" :style="ringStyle(outboundShare, 'var(--cyan)')" role="img" :aria-label="`${outboundShare.toFixed(1)}% de las llamadas en curso son salientes`"></div>
       </div>
-      <div class="metric-detail">{{ activeCallsTotal === null ? "Actividad en tiempo real" : activeCallsTotal === 0 ? "Sin llamadas activas" : `${outboundShare.toFixed(1)}% del tráfico activo` }}</div>
+      <div class="metric-detail">{{ activeCallsTotal === null ? "Actividad en tiempo real" : activeCallsTotal === 0 ? "Sin llamadas en curso" : `${outboundShare.toFixed(1)}% del tráfico en curso` }}</div>
     </article>
     <article class="metric-card summary-kpi" :class="`tone-${slaTone}`">
       <div class="metric-heading"><span>Nivel de servicio</span><ShieldCheck :size="17" /></div>
@@ -238,7 +238,7 @@ const alertsStatus = computed<ServiceStatus>(() => {
         <div class="metric-value">{{ snapshot.availability.agents ? agentsTotal : (snapshot.availability.agentsForbidden ? "Sin permisos" : "Sin datos") }}</div>
         <div v-if="snapshot.availability.agents" class="summary-ring" :style="ringStyle(agentAvailableShare, 'var(--green)')" role="img" :aria-label="`${agentAvailableShare.toFixed(1)}% de agentes disponibles`"></div>
       </div>
-      <div class="metric-detail">{{ snapshot.availability.agents ? `${snapshot.summary.agents.available} disponibles · ${agentAvailableShare.toFixed(1)}%` : "Estado de presencia" }}</div>
+      <div class="metric-detail">{{ snapshot.availability.agents ? `${snapshot.summary.agents.available} disponibles · ${snapshot.summary.agents.offQueue} fuera de cola · ${agentAvailableShare.toFixed(1)}%` : "Estado de presencia" }}</div>
     </article>
     <article class="metric-card summary-kpi tone-cyan">
       <div class="metric-heading"><span>Tráfico 24 h</span><PhoneCall :size="17" /></div>
@@ -323,17 +323,31 @@ const alertsStatus = computed<ServiceStatus>(() => {
     <article class="panel">
       <div class="panel-heading"><div><span class="eyebrow">DISTRIBUCIÓN</span><h3>Estado de agentes</h3></div><Users :size="18" /></div>
       <div class="agent-list">
-        <div class="agent-row"><span><i class="legend-dot green"></i>Disponibles</span><strong>{{ snapshot.availability.agents ? snapshot.summary.agents.available : (snapshot.availability.agentsForbidden ? "Sin permisos" : "Sin datos") }}</strong></div>
-        <div class="agent-row"><span><i class="legend-dot cyan"></i>En llamada</span><strong>{{ snapshot.availability.agents ? snapshot.summary.agents.onCall : (snapshot.availability.agentsForbidden ? "Sin permisos" : "Sin datos") }}</strong></div>
+        <div class="agent-row"><span><i class="legend-dot green"></i>En cola · Disponibles</span><strong>{{ snapshot.availability.agents ? snapshot.summary.agents.available : (snapshot.availability.agentsForbidden ? "Sin permisos" : "Sin datos") }}</strong></div>
+        <div class="agent-row"><span><i class="legend-dot cyan"></i>Interactuando / comunicando</span><strong>{{ snapshot.availability.agents ? snapshot.summary.agents.onCall : (snapshot.availability.agentsForbidden ? "Sin permisos" : "Sin datos") }}</strong></div>
         <div class="agent-row"><span><i class="legend-dot amber"></i>En pausa</span><strong>{{ snapshot.availability.agents ? snapshot.summary.agents.onBreak : (snapshot.availability.agentsForbidden ? "Sin permisos" : "Sin datos") }}</strong></div>
         <div class="agent-row"><span><i class="legend-dot violet"></i>ACW</span><strong>{{ snapshot.availability.agents ? snapshot.summary.agents.acw : (snapshot.availability.agentsForbidden ? "Sin permisos" : "Sin datos") }}</strong></div>
+        <div class="agent-row"><span><i class="legend-dot gray"></i>Fuera de cola (OFF_QUEUE)</span><strong>{{ snapshot.availability.agents ? snapshot.summary.agents.offQueue : (snapshot.availability.agentsForbidden ? "Sin permisos" : "Sin datos") }}</strong></div>
       </div>
-      <div v-if="snapshot.availability.agents" class="agent-bar">
-        <span class="bar-green" :style="{ width: agentsTotal ? `${(snapshot.summary.agents.available / agentsTotal) * 100}%` : '0%' }"></span>
-        <span class="bar-cyan" :style="{ width: agentsTotal ? `${(snapshot.summary.agents.onCall / agentsTotal) * 100}%` : '0%' }"></span>
-        <span class="bar-amber" :style="{ width: agentsTotal ? `${(snapshot.summary.agents.onBreak / agentsTotal) * 100}%` : '0%' }"></span>
-        <span class="bar-violet" :style="{ width: agentsTotal ? `${(snapshot.summary.agents.acw / agentsTotal) * 100}%` : '0%' }"></span>
+      <div v-if="snapshot.availability.agents" class="agent-queue-note">
+        En cola: {{ snapshot.summary.agents.onQueue }} · Fuera de cola: {{ snapshot.summary.agents.offQueue }}
       </div>
+      <template v-if="snapshot.availability.agents">
+        <div class="agent-bar">
+          <span class="bar-green" :style="{ width: agentsTotal ? `${(snapshot.summary.agents.available / agentsTotal) * 100}%` : '0%' }"></span>
+          <span class="bar-cyan" :style="{ width: agentsTotal ? `${(snapshot.summary.agents.onCall / agentsTotal) * 100}%` : '0%' }"></span>
+          <span class="bar-amber" :style="{ width: agentsTotal ? `${(snapshot.summary.agents.onBreak / agentsTotal) * 100}%` : '0%' }"></span>
+          <span class="bar-violet" :style="{ width: agentsTotal ? `${(snapshot.summary.agents.acw / agentsTotal) * 100}%` : '0%' }"></span>
+        </div>
+        <div
+          v-if="snapshot.summary.agents.interactingOffline > 0"
+          class="agent-routing-note"
+          role="status"
+        >
+          {{ snapshot.summary.agents.interactingOffline }} en estado INTERACTING/COMMUNICATING con presencia OFFLINE.
+          Verifica si la interacción sigue vigente en Genesys.
+        </div>
+      </template>
       <div v-else class="table-message">{{ snapshot.availability.agentsForbidden ? "Sin permisos OAuth para consultar presencia de agentes." : "Sin datos de presencia de agentes." }}</div>
     </article>
     <article class="panel">

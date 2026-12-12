@@ -48,6 +48,9 @@ export interface MonitoringSnapshot {
       onCall: number;
       onBreak: number;
       acw: number;
+      onQueue: number;
+      offQueue: number;
+      interactingOffline: number;
     };
   };
   criticalQueues: Array<{

@@ -104,6 +104,12 @@ El lector valida el contenido en cada consulta, detecta registros inválidos e i
 - `GET /api/organizaciones/:id/runbooks` — runbooks y contactos de escalamiento.
 - `GET /api/organizaciones/:id/diagnostico?conversationId=...` — diagnóstico detallado por interacción.
 
+## Informe 1: análisis de intenciones
+
+En **Flujos**, selecciona y analiza el flujo de Architect, y luego carga el export de conversaciones en formato CSV o Excel. El archivo se procesa en el navegador y no se envía al backend. Debe incluir las columnas `Conversation ID`, `Session ID` y `Utterance` (también se acepta `Utterante`). Si incluye `Intent` e `Intent Confidence`, esos valores se muestran y se validan frente al catálogo del flujo.
+
+La coincidencia de utterance se compara de forma exacta, ignorando mayúsculas, acentos y puntuación; si no existe un intent en el export, solo se sugiere uno cuando hay una coincidencia exacta y única con una frase del flujo. El paso a asesor se identifica mediante señales en `Ask Action`, `Flow Invocations`, `Tool Call` o `Data Action`; las señales de fallo se separan de los pasos detectados. El PDF y Excel **Informe 1: Intenciones** incluyen el resumen y el detalle cargado.
+
 Errores devuelven `{ "error": { "code": "...", "message": "..." } }`. La API permite por defecto los orígenes locales `http://localhost:5173` y `http://127.0.0.1:5173` (configurable via `CORS_ORIGINS`).
 
 ## Seguridad y operación

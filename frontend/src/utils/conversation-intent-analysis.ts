@@ -1,6 +1,7 @@
 export interface ConversationIntentAnalysisRow {
   conversationId: string;
   sessionId: string;
+  chat: string;
   utterance: string;
   intentName: string;
   intentConfidence: string;
@@ -20,6 +21,10 @@ export interface ConversationIntentAnalysis {
   sessionCount: number;
   matchedIntentCount: number;
   handoffSessionCount: number;
+  totalTurnCount: number;
+  effectiveHandoffSessionCount: number;
+  outOfHoursSessionCount: number;
+  botResolvedSessionCount: number;
 }
 
 interface IntentReference {
@@ -65,6 +70,25 @@ function pairKey(conversationId: string, sessionId: string): string {
 function handoffSignal(record: Record<string, unknown>, operationHeaders: string[]): HandoffSignal | null {
   const transferPattern = /transfer|handoff|escalat|agent|asesor|cola|queue|acd/i;
   const failurePattern = /\bfail(?:ed|ure)?\b|\berror\b|\btimeout\b|\bcancel(?:led|ed)?\b|fallid|fallo/i;
+  const directStatus = [
+    cellText(record["¿Pasa a Asesor?"]),
+    cellText(record["Estado Paso a Asesor"]),
+    cellText(record["Estado Paso Asesor"])
+  ].filter(Boolean).join(" ");
+  if (directStatus) {
+    if (/INTENTO/i.test(directStatus) && /fuera/i.test(directStatus)) {
+      return {
+        failed: true,
+        evidence: directStatus
+      };
+    }
+    if (/^sí\b/i.test(directStatus) || /\bSÍ\s*-/.test(directStatus)) {
+      return {
+        failed: false,
+        evidence: directStatus
+      };
+    }
+  }
   const transferEvidence = operationHeaders
     .map((header) => ({ header, value: cellText(record[header]) }))
     .filter(({ value }) => value && transferPattern.test(value));
@@ -97,13 +121,42 @@ export function analyzeConversationExport(
   const headers = Object.keys(records[0]);
   const conversationHeader = findHeader(headers, ["Conversation ID", "ConversationId"]);
   const sessionHeader = findHeader(headers, ["Session ID", "SessionId"]);
-  const utteranceHeader = findHeader(headers, ["Utterance", "Utterante", "Utterence"]);
-  const intentHeader = findHeader(headers, ["Intent", "Intent Name", "Recognized Intent"]);
-  const confidenceHeader = findHeader(headers, ["Intent Confidence", "Confidence"]);
+  const utteranceHeader = findHeader(headers, [
+    "Utterance",
+    "Utterante",
+    "Utterence",
+    "Utterance (Cliente)",
+    "Utterance Cliente",
+    "Chat"
+  ]);
+  const chatHeader = findHeader(headers, [
+    "Chat",
+    "Chat Text",
+    "Message",
+    "Message Text",
+    "Text",
+    "Body",
+    "Content",
+    "Participant Text",
+    "Customer Message"
+  ]);
+  const intentHeader = findHeader(headers, [
+    "Intent",
+    "Intent Name",
+    "Recognized Intent",
+    "Intent / Validación",
+    "Intent Validado"
+  ]);
+  const confidenceHeader = findHeader(headers, [
+    "Intent Confidence",
+    "Confidence",
+    "Confianza Intent",
+    "Confianza"
+  ]);
 
-  if (!conversationHeader || !sessionHeader || !utteranceHeader) {
+  if (!utteranceHeader) {
     throw new Error(
-      "No se encontraron las columnas requeridas: Conversation ID, Session ID y Utterance."
+      "No se encontró la columna requerida: Utterance / Utterante."
     );
   }
 
@@ -113,8 +166,8 @@ export function analyzeConversationExport(
   const recordsBySession = new Map<string, HandoffSignal[]>();
 
   for (const record of records) {
-    const conversationId = cellText(record[conversationHeader]);
-    const sessionId = cellText(record[sessionHeader]);
+    const conversationId = conversationHeader ? cellText(record[conversationHeader]) : "";
+    const sessionId = sessionHeader ? cellText(record[sessionHeader]) : "";
     const signal = handoffSignal(record, operationHeaders);
     if (!signal || !conversationId || !sessionId) continue;
 
@@ -127,10 +180,11 @@ export function analyzeConversationExport(
   const analysisRows: ConversationIntentAnalysisRow[] = [];
 
   for (const record of records) {
-    const conversationId = cellText(record[conversationHeader]);
-    const sessionId = cellText(record[sessionHeader]);
+    const conversationId = conversationHeader ? cellText(record[conversationHeader]) : "";
+    const sessionId = sessionHeader ? cellText(record[sessionHeader]) : "";
     const utterance = cellText(record[utteranceHeader]);
     if (!utterance) continue;
+    const chat = chatHeader ? cellText(record[chatHeader]) : "";
 
     const recordedIntent = intentHeader ? cellText(record[intentHeader]) : "";
     const normalizedRecordedIntent = normalizeText(recordedIntent);
@@ -182,6 +236,7 @@ export function analyzeConversationExport(
     analysisRows.push({
       conversationId,
       sessionId,
+      chat,
       utterance,
       intentName,
       intentConfidence: confidenceHeader ? cellText(record[confidenceHeader]) : "",
@@ -208,6 +263,42 @@ export function analyzeConversationExport(
       .filter((row) => row.handoffStatus === "Paso a asesor detectado" && row.conversationId && row.sessionId)
       .map((row) => pairKey(row.conversationId, row.sessionId))
   );
+  const effectiveHandoffSessions = new Set(
+    analysisRows
+      .filter((row) =>
+        row.handoffStatus === "Paso a asesor detectado" &&
+        row.conversationId &&
+        row.sessionId
+      )
+      .map((row) => pairKey(row.conversationId, row.sessionId))
+  );
+  const outOfHoursSessions = new Set(
+    analysisRows
+      .filter((row) =>
+        /fuera de horario/i.test(row.handoffEvidence) &&
+        row.conversationId &&
+        row.sessionId
+      )
+      .map((row) => pairKey(row.conversationId, row.sessionId))
+  );
+  for (const key of outOfHoursSessions) {
+    effectiveHandoffSessions.delete(key);
+  }
+  const botResolvedSessions = new Set(
+    analysisRows
+      .filter((row) =>
+        row.handoffStatus === "Sin señal de paso a asesor" &&
+        row.conversationId &&
+        row.sessionId
+      )
+      .map((row) => pairKey(row.conversationId, row.sessionId))
+  );
+  for (const key of outOfHoursSessions) {
+    botResolvedSessions.delete(key);
+  }
+  for (const key of effectiveHandoffSessions) {
+    botResolvedSessions.delete(key);
+  }
   const intentCounts = new Map<string, { utteranceCount: number; handoffSessions: Set<string> }>();
   for (const [index, row] of analysisRows.entries()) {
     const aggregate = intentCounts.get(row.intentName) ?? {
@@ -243,6 +334,10 @@ export function analyzeConversationExport(
         row.intentStatus === "Intent y utterance coinciden exactamente" ||
         row.intentStatus === "Sugerido por coincidencia exacta; validar"
     ).length,
-    handoffSessionCount: handoffSessions.size
+    handoffSessionCount: handoffSessions.size,
+    totalTurnCount: analysisRows.length,
+    effectiveHandoffSessionCount: effectiveHandoffSessions.size,
+    outOfHoursSessionCount: outOfHoursSessions.size,
+    botResolvedSessionCount: botResolvedSessions.size
   };
 }

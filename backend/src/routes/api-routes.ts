@@ -10,7 +10,6 @@ import {
   getFlowBlueprintController,
   getOrganizationAudit,
   getTelephonyDiagnosticsController,
-  getOrganizationRunbooks,
   diagnoseOrganizationConversation,
   getTrunksSrtpCiphers
 } from "../controllers/organization-controller.js";
@@ -32,5 +31,4 @@ apiRouter.get("/flows", getFlowsListController);
 apiRouter.get("/flows/:flowId/blueprint", getFlowBlueprintController);
 apiRouter.get("/telephony-diagnostics", getTelephonyDiagnosticsController);
 apiRouter.get("/audit", getOrganizationAudit);
-apiRouter.get("/organizaciones/:id/runbooks", getOrganizationRunbooks);
 apiRouter.get("/organizaciones/:id/diagnostico", diagnoseOrganizationConversation);

@@ -8,7 +8,7 @@ import { listGenesysTrunksWithSrtp } from "../services/genesys-trunk-service.js"
 import { queryAuditLogs } from "../services/genesys-audit-service.js";
 import { getTelephonyDiagnostics } from "../services/genesys-telephony-diagnostics-service.js";
 import { getMonitoringSnapshot } from "../services/monitoring-service.js";
-import { diagnoseConversation, getRunbooks } from "../services/noc-support-service.js";
+import { diagnoseConversation } from "../services/noc-support-service.js";
 import { listOrganizations } from "../services/organization-service.js";
 import { getWallboardCards } from "../services/wallboard-service.js";
 
@@ -125,18 +125,6 @@ export async function getFlowBlueprintController(req: Request, res: Response, ne
       throw new AppError("Se requiere flowId.", 400, "FLOW_ID_REQUIRED");
     }
     res.json({ data: await getFlowBlueprint(organizationId, flowId.trim()) });
-  } catch (error) {
-    next(error);
-  }
-}
-
-export async function getOrganizationRunbooks(req: Request, res: Response, next: NextFunction): Promise<void> {
-  try {
-    const organizationId = req.params.id;
-    if (typeof organizationId !== "string" || !organizationId.trim()) {
-      throw new AppError("Organización inválida.", 400, "ORGANIZATION_ID_REQUIRED");
-    }
-    res.json({ data: await getRunbooks(organizationId) });
   } catch (error) {
     next(error);
   }

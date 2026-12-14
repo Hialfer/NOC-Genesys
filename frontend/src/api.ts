@@ -8,7 +8,6 @@ import type {
   FlowListResult,
   MonitoringSnapshot,
   Organization,
-  RunbooksData,
   SrtpCipherTrunk,
   TelephonyDiagnosticsResult,
   WallboardCard
@@ -147,17 +146,6 @@ export async function fetchFlowBlueprint(
 ): Promise<FlowBlueprintResult> {
   const result = await request<{ data: FlowBlueprintResult }>(
     `/api/flows/${encodeURIComponent(flowId)}/blueprint?organizationId=${encodeURIComponent(organizationId)}`,
-    signal
-  );
-  return result.data;
-}
-
-export async function fetchRunbooks(
-  organizationId: string,
-  signal?: AbortSignal
-): Promise<RunbooksData> {
-  const result = await request<{ data: RunbooksData }>(
-    `/api/organizaciones/${encodeURIComponent(organizationId)}/runbooks`,
     signal
   );
   return result.data;

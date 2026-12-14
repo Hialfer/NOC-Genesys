@@ -167,6 +167,7 @@ function getConversationAnalysisRows(): Array<Array<string | number>> {
       "Conversation ID",
       "Session ID",
       "Utterance",
+      "Chat",
       "Intent analizado",
       "Intent Confidence",
       "Validación de intent",
@@ -177,6 +178,7 @@ function getConversationAnalysisRows(): Array<Array<string | number>> {
       row.conversationId,
       row.sessionId,
       row.utterance,
+      row.chat,
       row.intentName,
       row.intentConfidence,
       row.intentStatus,
@@ -199,6 +201,79 @@ function getConversationSummaryRows(): Array<Array<string | number>> {
   ];
 }
 
+function getExecutiveSummaryRows(): Array<Array<string | number>> {
+  const analysis = conversationAnalysis.value;
+  if (!analysis) return [];
+  const effective = analysis.effectiveHandoffSessionCount;
+  const outOfHours = analysis.outOfHoursSessionCount;
+  const resolved = analysis.botResolvedSessionCount;
+  const effectivePercent = analysis.sessionCount
+    ? `${((effective / analysis.sessionCount) * 100).toFixed(1)}%`
+    : "No informado";
+  const outOfHoursPercent = analysis.sessionCount
+    ? `${((outOfHours / analysis.sessionCount) * 100).toFixed(1)}%`
+    : "No informado";
+  const resolvedPercent = analysis.sessionCount
+    ? `${((resolved / analysis.sessionCount) * 100).toFixed(1)}%`
+    : "No informado";
+  return [
+    ["Indicador", "Valor"],
+    ["Registros analizados", analysis.totalTurnCount || analysis.rows.length],
+    ["Conversaciones", analysis.conversationCount || "No informado"],
+    ["Sesiones", analysis.sessionCount || "No informado"],
+    ["Coincidencias exactas intent/utterance", analysis.matchedIntentCount],
+    ["Sesiones con paso a asesor efectivo", effective],
+    ["Porcentaje paso efectivo a asesor", effectivePercent],
+    ["Sesiones con intento fuera de horario", outOfHours],
+    ["Porcentaje fuera de horario", outOfHoursPercent],
+    ["Sesiones resueltas por bot / autogestión", resolved],
+    ["Porcentaje resuelto/no escalado", resolvedPercent]
+  ];
+}
+
+function getHandoffRows(): Array<Array<string | number>> {
+  const analysis = conversationAnalysis.value;
+  if (!analysis) return [];
+  return [
+    ["Utterance", "Chat", "Intención", "Motivo o patrón observable", "Evidencia", "Conversation ID", "Session ID"],
+    ...analysis.rows
+      .filter((row) => row.handoffStatus === "Paso a asesor detectado")
+      .map((row) => [
+        row.utterance,
+        row.chat || "No informado",
+        row.intentName,
+        row.intentStatus,
+        row.handoffEvidence || "No informado",
+        row.conversationId || "No informado",
+        row.sessionId || "No informado"
+      ])
+  ];
+}
+
+function getFindingsRows(): Array<Array<string | number>> {
+  const analysis = conversationAnalysis.value;
+  if (!analysis) return [];
+  const findings = analysis.rows.filter(
+    (row) =>
+      row.intentStatus !== "Intent y utterance coinciden exactamente" &&
+      row.intentStatus !== "Sugerido por coincidencia exacta; validar"
+  );
+  return [
+    ["Tipo de hallazgo", "Utterance", "Chat", "Intención", "Observación"],
+    ...(findings.length
+      ? findings.map((row) => [
+          row.handoffStatus === "Paso a asesor detectado"
+            ? "Escalada con discrepancia"
+            : "Discrepancia o patrón por validar",
+          row.utterance,
+          row.chat || "No informado",
+          row.intentName,
+          row.intentStatus
+        ])
+      : [["Sin discrepancias relevantes", "", "", "", "No se detectaron hallazgos por validación"]])
+  ];
+}
+
 async function loadConversationExport(event: Event): Promise<void> {
   const input = event.target as HTMLInputElement;
   const file = input.files?.[0];
@@ -215,7 +290,14 @@ async function loadConversationExport(event: Event): Promise<void> {
     }
     const workbook = XLSX.read(await file.arrayBuffer(), { type: "array" });
     if (selectedFlowId.value !== activeFlowId || blueprint.value?.flowId !== activeFlowId) return;
-    const firstSheetName = workbook.SheetNames[0];
+    const firstSheetName =
+      workbook.SheetNames.find((name) =>
+        /detalle[_ ]turnos|detalle turnos|turnos/i.test(name)
+      ) ??
+      workbook.SheetNames.find((name) =>
+        /sesiones[_ ]consolidadas|sesiones consolidadas/i.test(name)
+      ) ??
+      workbook.SheetNames[0];
     const sheet = firstSheetName ? workbook.Sheets[firstSheetName] : undefined;
     if (!sheet) throw new Error("El archivo no contiene una hoja con datos.");
     const records = XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet, {
@@ -255,206 +337,40 @@ function downloadIntentsCsv(): void {
   }
   const safeName = bp.name.replace(/[^a-zA-Z0-9_-]+/g, "_");
   const analysisRows = getConversationAnalysisRows();
-  const summaryRows = getConversationSummaryRows();
-  triggerExcelDownload(
-    `${safeName}_intenciones_utterances.xlsx`,
-    "Intenciones",
-    rows,
-    analysisRows.length
-      ? [
-          { name: "Resumen por intent", rows: summaryRows },
-          { name: "Análisis conversaciones", rows: analysisRows }
-        ]
-      : []
-  );
-}
-
-function downloadArchitectureCsv(): void {
-  const bp = blueprint.value;
-  if (!bp || !bp.available) return;
-  const rows: Array<Array<string | number | null | undefined>> = [
-    ["Intencion (Flow: " + bp.name + ")", "Tarea Asociada", "Deriva a Task / Tarea (Jump / Call Task)"]
-  ];
-  for (const item of bp.intentTaskMap ?? []) {
-    rows.push([
+  const architectureRows: Array<Array<string | number | null | undefined>> = [
+    ["Intención", "Tarea asociada", "Deriva a Task / Tarea"],
+    ...(bp.intentTaskMap ?? []).map((item) => [
       item.intentName,
       item.taskName,
-      item.derivedTasks.length ? item.derivedTasks.join(" | ") : "Sin derivación (Fin de tarea / Respuesta directa)"
-    ]);
-  }
-  const safeName = bp.name.replace(/[^a-zA-Z0-9_-]+/g, "_");
-  triggerExcelDownload(`${safeName}_arquitectura_logica.xlsx`, "Arquitectura", rows);
-}
-
-function openPrintWindow(title: string, bodyHtml: string): void {
-  const win = window.open("", "_blank");
-  if (!win) return;
-  win.document.write(`<!DOCTYPE html>
-<html lang="es">
-<head>
-  <meta charset="UTF-8" />
-  <title>${escapeHtml(title)}</title>
-  <style>
-    @page { size: A4; margin: 14mm; }
-    body { font-family: "Segoe UI", Arial, sans-serif; color: #0f172a; font-size: 10.5px; line-height: 1.45; }
-    h1 { font-size: 18px; margin: 0 0 4px; color: #0b3d94; }
-    h2 { font-size: 13px; margin: 16px 0 6px; color: #0b3d94; border-bottom: 1px solid #cbd5e1; padding-bottom: 3px; page-break-after: avoid; }
-    h3 { font-size: 11px; margin: 10px 0 4px; color: #1e293b; page-break-after: avoid; }
-    .meta { color: #475569; margin-bottom: 12px; font-size: 10px; }
-    table { width: 100%; border-collapse: collapse; margin-bottom: 10px; font-size: 9.5px; }
-    th, td { border: 1px solid #cbd5e1; padding: 4px 6px; text-align: left; vertical-align: top; }
-    th { background: #edf3fa; font-weight: 700; }
-    .chip { display: inline-block; padding: 1px 5px; margin: 1px; border: 1px solid #cbd5e1; border-radius: 3px; background: #f8fafc; font-size: 9px; }
-    code { font-family: Consolas, monospace; background: #f1f5f9; padding: 1px 4px; border-radius: 3px; }
-  </style>
-</head>
-<body>
-  ${bodyHtml}
-</body>
-</html>`);
-  win.document.close();
-  win.focus();
-  setTimeout(() => win.print(), 250);
-}
-
-function downloadIntentsPdf(): void {
-  const bp = blueprint.value;
-  if (!bp || !bp.available) return;
-  const intentsRows = bp.intents
-    .map(
-      (i) => `
-      <tr>
-        <td><strong>${escapeHtml(i.name)}</strong>${i.slots.length ? `<br/><small>Slots: ${escapeHtml(i.slots.join(", "))}</small>` : ""}</td>
-        <td>${i.utteranceCount}</td>
-        <td>${i.utterances.map((u) => `<span class="chip">${escapeHtml(u)}</span>`).join(" ") || "—"}</td>
-      </tr>`
-    )
-    .join("");
-  const analysis = conversationAnalysis.value;
-  const analysisRows = analysis?.rows
-    .map(
-      (row) => `
-      <tr>
-        <td>${escapeHtml(row.conversationId || "—")}</td>
-        <td>${escapeHtml(row.sessionId || "—")}</td>
-        <td>${escapeHtml(row.utterance)}</td>
-        <td>${escapeHtml(row.intentName)}<br/><small>${escapeHtml(row.intentStatus)}</small></td>
-        <td>${escapeHtml(row.intentConfidence || "—")}</td>
-        <td>${escapeHtml(row.handoffStatus)}${row.handoffEvidence ? `<br/><small>${escapeHtml(row.handoffEvidence)}</small>` : ""}</td>
-      </tr>`
-    )
-    .join("");
-
-  openPrintWindow(
-    `Informe 1: Intenciones y Palabras Clave — ${bp.name}`,
-    `<h1>Informe 1: Intenciones y Palabras Clave (Utterances) — ${escapeHtml(bp.name)}</h1>
-    <div class="meta">
-      Organización: <strong>${escapeHtml(props.organizationId)}</strong> · Tipo: <strong>${escapeHtml(bp.type)}</strong> ·
-      Idioma: <strong>${escapeHtml(bp.defaultLanguage ?? "—")}</strong> ·
-      Total Intenciones: <strong>${bp.intents.length}</strong> · Total Frases: <strong>${bp.totalUtterances}</strong>
-    </div>
-    ${bp.intents.length ? `<table><thead><tr><th>Intención</th><th>Frases</th><th>Palabras clave / Utterances</th></tr></thead><tbody>${intentsRows}</tbody></table>` : "<p>Este flujo no contiene intenciones NLU configuradas.</p>"}
-    ${
-      analysis
-        ? `<h2>Análisis de utterances de conversaciones</h2>
-          <div class="meta">Conversaciones: <strong>${analysis.conversationCount}</strong> · Sesiones: <strong>${analysis.sessionCount}</strong> ·
-          Coincidencias exactas de intent/utterance: <strong>${analysis.matchedIntentCount}</strong> · Sesiones con paso a asesor detectado: <strong>${analysis.handoffSessionCount}</strong></div>
-          <p>La intención se valida contra el catálogo del flujo y sus utterances exactas. El paso a asesor se identifica por señales de transferencia en las acciones del export.</p>
-          <h3>Resumen por intent</h3>
-          <table><thead><tr><th>Intent</th><th>Utterances</th><th>Sesiones con paso a asesor</th></tr></thead><tbody>${analysis.intentBreakdown
-            .map((item) => `<tr><td>${escapeHtml(item.intentName)}</td><td>${item.utteranceCount}</td><td>${item.handoffSessionCount}</td></tr>`)
-            .join("")}</tbody></table>
-          <h3>Detalle de conversaciones</h3>
-          <table><thead><tr><th>Conversation ID</th><th>Session ID</th><th>Utterance</th><th>Intent / Validación</th><th>Confianza</th><th>Transferencia</th></tr></thead><tbody>${analysisRows}</tbody></table>`
-        : ""
-    }`
-  );
-}
-
-function isAgentHandoff(item: { actionType: string; actionName: string; target: string }): boolean {
-  const hay = `${item.actionType} ${item.actionName} ${item.target}`.toLocaleLowerCase();
-  return /transfertoacd|transfertouser|agente|asesor|escalat|cola|queue/i.test(hay);
-}
-
-function downloadArchitecturePdf(): void {
-  const bp = blueprint.value;
-  if (!bp || !bp.available) return;
-
-  const daRows = bp.dataActions
-    .map(
-      (d) => `
-      <tr>
-        <td>${escapeHtml(d.sequenceName)}</td>
-        <td><strong>${escapeHtml(d.dataActionName ?? d.actionName)}</strong></td>
-        <td>${escapeHtml(d.category ?? "—")}</td>
-        <td>${escapeHtml(d.outputs.join(", ") || "—")}</td>
-      </tr>`
-    )
-    .join("");
-
-  const ruleRows = bp.businessRules
-    .map(
-      (r) => `
-      <tr>
-        <td>${escapeHtml(r.sequenceName)}</td>
-        <td><strong>${escapeHtml(r.actionName)}</strong> (${escapeHtml(r.actionType)})</td>
-        <td><code>${escapeHtml(r.condition ?? "—")}</code></td>
-        <td>${escapeHtml(r.branches.join(" / ") || "—")}</td>
-      </tr>`
-    )
-    .join("");
-
-  const exitRows = bp.exitRoutes
-    .map((e) => {
-      const handoff = isAgentHandoff(e);
-      return `
-      <tr${handoff ? ' style="background:#fffbeb;"' : ""}>
-        <td>${escapeHtml(e.sequenceName)}</td>
-        <td>${escapeHtml(e.actionType)}</td>
-        <td>${escapeHtml(e.actionName)}</td>
-        <td><strong>${escapeHtml(e.target)}</strong>${handoff ? ' <span class="chip" style="background:#fef3c7;border-color:#d97706;color:#92400e;font-weight:700;">Paso a Agente / Asesor</span>' : ""}</td>
-      </tr>`;
-    })
-    .join("");
-
-  const seqBlocks = bp.sequences
-    .map(
-      (s) => `
-      <h3>${escapeHtml(s.name)} (${escapeHtml(s.type)} · ${s.stepCount} pasos)</h3>
-      ${
-        s.steps.length
-          ? `<table><thead><tr><th>#</th><th>Acción</th><th>Nombre</th><th>Detalle</th></tr></thead><tbody>${s.steps
-              .map(
-                (st, idx) =>
-                  `<tr><td>${st.trackingId ?? idx + 1}</td><td>${escapeHtml(st.type)}</td><td><strong>${escapeHtml(st.name)}</strong></td><td>${escapeHtml(st.detail ?? "—")}</td></tr>`
-              )
-              .join("")}</tbody></table>`
-          : "<p>Sin pasos registrados.</p>"
-      }`
-    )
-    .join("");
-
-  openPrintWindow(
-    `Informe 2: Arquitectura y Lógica — ${bp.name}`,
-    `<h1>Informe 2: Arquitectura y Lógica del Flujo — ${escapeHtml(bp.name)}</h1>
-    <div class="meta">
-      Organización: <strong>${escapeHtml(props.organizationId)}</strong> · Tipo: <strong>${escapeHtml(bp.type)}</strong> ·
-      Web Services / Data Actions: <strong>${bp.dataActions.length}</strong> · Reglas de negocio: <strong>${bp.businessRules.length}</strong> ·
-      Rutas de salida: <strong>${bp.exitRoutes.length}</strong> · Secuencias: <strong>${bp.sequences.length}</strong>
-    </div>
-    <h2>1. Validaciones con Servicios Externos (Web Services / Data Actions)</h2>
-    ${bp.dataActions.length ? `<table><thead><tr><th>Secuencia</th><th>Data Action</th><th>Categoría</th><th>Salidas</th></tr></thead><tbody>${daRows}</tbody></table>` : "<p>No se detectaron Data Actions.</p>"}
-    <h2>2. Reglas de Negocio y Bifurcaciones</h2>
-    ${bp.businessRules.length ? `<table><thead><tr><th>Secuencia</th><th>Nodo</th><th>Condición</th><th>Ramas</th></tr></thead><tbody>${ruleRows}</tbody></table>` : "<p>No se detectaron reglas de decisión o espera.</p>"}
-    <h2>3. Rutas de Salida y Transferencias</h2>
-    ${bp.exitRoutes.length ? `<table><thead><tr><th>Secuencia</th><th>Acción</th><th>Nombre</th><th>Destino</th></tr></thead><tbody>${exitRows}</tbody></table>` : "<p>No se detectaron rutas de salida explícitas.</p>"}
-    <h2>4. Mapa Paso a Paso por Secuencia / Tarea (${bp.sequences.length})</h2>
-    ${seqBlocks || "<p>Sin secuencias registradas.</p>"}`
+      item.derivedTasks.length
+        ? item.derivedTasks.join(" | ")
+        : "Sin derivación (Fin de tarea / Respuesta directa)"
+    ])
+  ];
+  const executiveRows = getExecutiveSummaryRows();
+  const handoffRows = getHandoffRows();
+  const findingsRows = getFindingsRows();
+  triggerExcelDownload(
+    `${safeName}_Reporte_1.xlsx`,
+    "Reporte 1 - Resumen",
+    executiveRows,
+    [
+      { name: "Reporte 1 - Intenciones", rows },
+      { name: "Reporte 1 - Frases", rows: analysisRows.length ? analysisRows : [["No informado"]] },
+      { name: "Reporte 1 - Escaladas", rows: handoffRows },
+      { name: "Reporte 1 - Hallazgos", rows: findingsRows },
+      { name: "Reporte 1 - Arquitectura", rows: architectureRows }
+    ]
   );
 }
 
 const mediaFilter = ref<"all" | "voice" | "message" | "email">("all");
 const statusFilter = ref<"all" | "Crítico" | "Advertencia" | "Operativo">("all");
+
+function isAgentHandoff(item: { actionType: string; actionName: string; target: string }): boolean {
+  const hay = `${item.actionType} ${item.actionName} ${item.target}`.toLocaleLowerCase();
+  return /transfertoacd|transfertouser|agente|asesor|escalat|cola|queue/i.test(hay);
+}
 
 const SLA_RING_C = 2 * Math.PI * 20; // r=20 -> ~125.66
 
@@ -837,17 +753,9 @@ const warningFlowCount = computed(
         v-if="blueprint && blueprint.available"
         type="button"
         class="tel-refresh-btn"
-        @click="downloadIntentsPdf"
-      >
-        <FileDown :size="15" /> PDF 1: Intenciones
-      </button>
-      <button
-        v-if="blueprint && blueprint.available"
-        type="button"
-        class="tel-refresh-btn"
         @click="downloadIntentsCsv"
       >
-        <FileDown :size="15" /> Excel 1: Intenciones
+        <FileDown :size="15" /> Excel 1: Reporte 1
       </button>
       <label v-if="blueprint && blueprint.available" class="tel-refresh-btn fc-upload-button">
         {{ conversationAnalysisLoading ? "Analizando export..." : "Analizar export de chat" }}
@@ -858,22 +766,6 @@ const warningFlowCount = computed(
           @change="loadConversationExport"
         />
       </label>
-      <button
-        v-if="blueprint && blueprint.available"
-        type="button"
-        class="tel-refresh-btn"
-        @click="downloadArchitecturePdf"
-      >
-        <FileDown :size="15" /> PDF 2: Arquitectura
-      </button>
-      <button
-        v-if="blueprint && blueprint.available"
-        type="button"
-        class="tel-refresh-btn"
-        @click="downloadArchitectureCsv"
-      >
-        <FileDown :size="15" /> Excel 2: Arquitectura
-      </button>
     </div>
 
     <div v-if="flowsError" class="table-message table-error">{{ flowsError }}</div>
@@ -894,8 +786,8 @@ const warningFlowCount = computed(
           <div>
             <h4 id="fc-conversation-analysis-title">Análisis de utterances por conversación</h4>
             <p>
-              Carga un export CSV o Excel. Se usan Conversation ID y Session ID para relacionar
-              cada utterance con su intent y las señales de paso a asesor.
+              Carga el reporte consolidado CSV o Excel. El lector usa automáticamente
+              <strong>Detalle_Turnos</strong> o <strong>Sesiones_Consolidadas</strong>.
             </p>
           </div>
           <button
@@ -912,10 +804,12 @@ const warningFlowCount = computed(
         </div>
         <template v-if="conversationAnalysis">
           <div class="fc-analysis-kpis">
+            <div><span>Turnos analizados</span><strong>{{ conversationAnalysis.totalTurnCount }}</strong></div>
             <div><span>Conversaciones</span><strong>{{ conversationAnalysis.conversationCount }}</strong></div>
             <div><span>Sesiones</span><strong>{{ conversationAnalysis.sessionCount }}</strong></div>
-            <div><span>Utterances con coincidencia exacta</span><strong>{{ conversationAnalysis.matchedIntentCount }}</strong></div>
-            <div><span>Sesiones con paso a asesor</span><strong>{{ conversationAnalysis.handoffSessionCount }}</strong></div>
+            <div><span>Paso efectivo a asesor</span><strong>{{ conversationAnalysis.effectiveHandoffSessionCount }}</strong></div>
+            <div><span>Intentos fuera de horario</span><strong>{{ conversationAnalysis.outOfHoursSessionCount }}</strong></div>
+            <div><span>Resueltas por bot</span><strong>{{ conversationAnalysis.botResolvedSessionCount }}</strong></div>
           </div>
           <p class="fc-analysis-note">
             El intent del export se valida contra el catálogo del flujo. Si no viene informado,

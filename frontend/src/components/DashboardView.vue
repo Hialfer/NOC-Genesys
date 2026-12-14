@@ -1,13 +1,12 @@
 <script setup lang="ts">
 import { computed, onUnmounted, ref, watch } from "vue";
-import { Activity, AlertTriangle, BookOpen, Bot, ClipboardList, Radio, Search, Server, ShieldCheck, Signal } from "@lucide/vue";
+import { Activity, AlertTriangle, Bot, ClipboardList, Radio, Search, Server, ShieldCheck, Signal } from "@lucide/vue";
 import {
   diagnoseConversation,
   fetchCertificateAuthorities,
   fetchDataActions,
   fetchFlowContainment,
   fetchOrganizationAudit,
-  fetchRunbooks,
   fetchTelephonyDiagnostics,
   isAbortError
 } from "../api";
@@ -19,7 +18,6 @@ import type {
   FlowContainmentSummary,
   MonitoringSnapshot,
   Organization,
-  RunbooksData,
   TelephonyDiagnosticsResult
 } from "../types";
 import { formatTimeSeconds } from "../utils/formatters";
@@ -30,7 +28,6 @@ import CertificatesTab from "./tabs/CertificatesTab.vue";
 import DiagnosisTab from "./tabs/DiagnosisTab.vue";
 import FlowContainmentTab from "./tabs/FlowContainmentTab.vue";
 import IntegrationsTab from "./tabs/IntegrationsTab.vue";
-import RunbooksTab from "./tabs/RunbooksTab.vue";
 import SummaryTab from "./tabs/SummaryTab.vue";
 import TelephonyTab from "./tabs/TelephonyTab.vue";
 
@@ -55,17 +52,12 @@ const tabs = [
   "Certificados",
   "Auditoría",
   "Diagnóstico",
-  "Runbooks",
   "Alertas"
 ];
 
 const certificates = ref<CertificateAuthority[]>([]);
 const certificateLoading = ref(false);
 const certificateError = ref("");
-
-const runbooks = ref<RunbooksData | null>(null);
-const runbooksLoading = ref(false);
-const runbooksError = ref("");
 
 const conversationIdInput = ref("");
 const diagnosis = ref<ConversationDiagnosis | null>(null);
@@ -146,19 +138,6 @@ async function loadTabData(organizationId: string, tab: string, force = false): 
       certificateError.value = error instanceof Error ? error.message : "No se pudieron cargar los certificados.";
     } finally {
       if (tabController === controller) certificateLoading.value = false;
-    }
-  } else if (tab === "Runbooks") {
-    runbooksLoading.value = true;
-    runbooksError.value = "";
-    try {
-      const result = await fetchRunbooks(organizationId, signal);
-      if (!signal.aborted) runbooks.value = result;
-    } catch (error) {
-      if (isAbortError(error)) return;
-      runbooks.value = null;
-      runbooksError.value = error instanceof Error ? error.message : "No se pudieron cargar los runbooks.";
-    } finally {
-      if (tabController === controller) runbooksLoading.value = false;
     }
   } else if (tab === "Telefonía y red") {
     telephonyDiagLoading.value = true;
@@ -241,8 +220,6 @@ watch(
     diagnosisController?.abort();
     certificates.value = [];
     certificateError.value = "";
-    runbooks.value = null;
-    runbooksError.value = "";
     dataActions.value = null;
     dataActionsError.value = "";
     conversationIdInput.value = "";
@@ -306,7 +283,7 @@ onUnmounted(() => {
 
     <nav class="tabs" aria-label="Secciones de monitoreo">
       <button v-for="(tab, index) in tabs" :key="tab" :class="{ active: activeTab === tab }" @click="activeTab = tab">
-        <component :is="[Activity, Radio, Bot, Server, ShieldCheck, ClipboardList, Search, BookOpen, AlertTriangle][index]" :size="16" />
+        <component :is="[Activity, Radio, Bot, Server, ShieldCheck, ClipboardList, Search, AlertTriangle][index]" :size="16" />
         {{ tab }}
         <span v-if="tab === 'Alertas' && activeAlerts.length" class="tab-count">{{ activeAlerts.length }}</span>
         <span v-if="tab === 'Auditoría' && auditCriticalCount > 0" class="tab-count tab-count-crit">{{ auditCriticalCount }}</span>
@@ -363,12 +340,6 @@ onUnmounted(() => {
       :loading="diagnosisLoading"
       :error="diagnosisError"
       @diagnose="runDiagnosis"
-    />
-    <RunbooksTab
-      v-else-if="activeTab === 'Runbooks'"
-      :runbooks="runbooks"
-      :loading="runbooksLoading"
-      :error="runbooksError"
     />
     <AuditTab
       v-else-if="activeTab === 'Auditoría'"

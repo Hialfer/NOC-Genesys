@@ -6071,3 +6071,83 @@ select:focus-visible {
 }
 .gc-tl-ticks span:first-child { transform: translateX(4px); }
 .gc-tl-ticks span:last-child { transform: translateX(-100%); }
+
+/* ── UI/UX Pro Max: Global Modern Polish, Tabular Numerals & Responsive Refinement ── */
+.metric-value,
+.wb-global-kpi strong,
+.wb-kpi-box strong,
+.fc-bp-kpis strong,
+.audit-kpi-card strong,
+.tel-leg-kpi strong,
+.monospace {
+  font-variant-numeric: tabular-nums;
+}
+
+.panel,
+.metric-card,
+.wallboard-card-rich {
+  border-color: #e2e8f0;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04), 0 4px 14px rgba(15, 23, 42, 0.03);
+  transition: border-color 160ms ease, box-shadow 160ms ease, transform 160ms ease;
+}
+
+.metric-card:hover,
+.wallboard-card-rich:hover {
+  border-color: #93c5fd;
+  box-shadow: 0 6px 18px rgba(11, 61, 148, 0.08);
+  transform: translateY(-1px);
+}
+
+.tabs button {
+  transition: color 150ms ease, border-color 150ms ease, background-color 150ms ease;
+}
+
+.tabs button:hover:not(.active) {
+  background: #f1f5f9;
+  color: #0f172a;
+}
+
+button:focus-visible,
+select:focus-visible,
+input:focus-visible {
+  outline: 2px solid #2563eb;
+  outline-offset: 2px;
+}
+
+.table-row {
+  transition: background-color 120ms ease;
+}
+
+.table-row:hover {
+  background-color: #f8fafc;
+}
+
+.org-list::-webkit-scrollbar,
+.fc-intents-list::-webkit-scrollbar,
+.data-actions-table::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.org-list::-webkit-scrollbar-thumb,
+.fc-intents-list::-webkit-scrollbar-thumb,
+.data-actions-table::-webkit-scrollbar-thumb {
+  background: #cbd5e1;
+  border-radius: 999px;
+}
+
+@media (max-width: 768px) {
+  .gc-tl-row,
+  .gc-tl-axis {
+    flex-direction: column;
+  }
+  .gc-tl-label {
+    width: 100%;
+    border-right: 0;
+    border-bottom: 1px solid #cbd5e1;
+  }
+  .fc-intent-search {
+    margin-left: 0;
+    width: 100%;
+  }
+}

@@ -192,3 +192,47 @@ export async function fetchTelephonyDiagnostics(
   );
   return result.data;
 }
+
+
+export type ExternalProviderStatus = "operational" | "degraded" | "outage" | "maintenance" | "unknown";
+
+export interface ExternalComponentStatus {
+  name: string;
+  status: ExternalProviderStatus;
+  rawStatus: string;
+  description?: string;
+}
+
+export interface ExternalIncidentReport {
+  title: string;
+  body: string;
+  updatedAt: string | null;
+}
+
+export interface ExternalProviderSummary {
+  id: "meta" | "genesys" | "aws";
+  name: string;
+  region: string;
+  status: ExternalProviderStatus;
+  statusLabel: string;
+  description: string;
+  components: ExternalComponentStatus[];
+  latestReport: ExternalIncidentReport | null;
+  sourceUrl: string;
+  checkedAt: string;
+}
+
+export interface ExternalStatusResponse {
+  meta: ExternalProviderSummary;
+  genesys: ExternalProviderSummary;
+  aws: ExternalProviderSummary;
+  checkedAt: string;
+}
+
+export async function fetchExternalStatus(
+  forceRefresh = false,
+  signal?: AbortSignal
+): Promise<ExternalStatusResponse> {
+  const query = forceRefresh ? "?refresh=true" : "";
+  return request<ExternalStatusResponse>(`/api/external-status${query}`, signal);
+}

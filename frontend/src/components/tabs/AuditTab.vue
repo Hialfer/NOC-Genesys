@@ -287,7 +287,12 @@ function actorIcon(actorType: RecentChange["actorType"]) {
         </p>
       </div>
       <div class="audit-header-actions">
-        <button type="button" class="audit-btn-secondary" :disabled="loading" @click="submitCustomRange">
+        <button
+          type="button"
+          class="audit-btn-secondary"
+          :disabled="loading"
+          @click="activePreset !== 'custom' ? applyPreset(activePreset) : submitCustomRange()"
+        >
           <RefreshCw :size="15" :class="{ 'audit-spin': loading }" />
           {{ loading ? "Consultando..." : "Actualizar" }}
         </button>

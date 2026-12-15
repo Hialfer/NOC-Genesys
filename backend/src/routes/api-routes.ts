@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { getExternalServicesStatus } from "../services/external-status-service.js";
 import {
   getWallboard,
   getOrganizationMonitoring,
@@ -32,3 +33,12 @@ apiRouter.get("/flows/:flowId/blueprint", getFlowBlueprintController);
 apiRouter.get("/telephony-diagnostics", getTelephonyDiagnosticsController);
 apiRouter.get("/audit", getOrganizationAudit);
 apiRouter.get("/organizaciones/:id/diagnostico", diagnoseOrganizationConversation);
+apiRouter.get("/external-status", async (req, res, next) => {
+  try {
+    const forceRefresh = req.query.refresh === "true";
+    const data = await getExternalServicesStatus(forceRefresh);
+    res.json(data);
+  } catch (err) {
+    next(err);
+  }
+});

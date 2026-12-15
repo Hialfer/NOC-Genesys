@@ -141,7 +141,7 @@ async function fetchOAuthSecurityInventory(organizationId: string): Promise<{
   error: string | null;
 }> {
   try {
-    const [clientsRes, rolesRes] = await Promise.all([
+    const [clientsRes, roleMap] = await Promise.all([
       genesysRequest<{
         entities?: Array<{
           id?: string;
@@ -158,15 +158,25 @@ async function fetchOAuthSecurityInventory(organizationId: string): Promise<{
           dateModified?: string;
         }>;
       }>(organizationId, "/api/v2/oauth/clients?pageSize=100"),
-      genesysRequest<{
-        entities?: Array<{ id?: string; name?: string }>;
-      }>(organizationId, "/api/v2/authorization/roles?pageSize=100").catch(() => ({ entities: [] }))
+      (async () => {
+        const map = new Map<string, string>();
+        try {
+          for (let pageNumber = 1; pageNumber <= 5; pageNumber++) {
+            const rolesRes = await genesysRequest<{
+              entities?: Array<{ id?: string; name?: string }>;
+              pageCount?: number;
+            }>(organizationId, `/api/v2/authorization/roles?pageSize=200&pageNumber=${pageNumber}`);
+            for (const role of rolesRes.entities ?? []) {
+              if (role.id && role.name) map.set(role.id, role.name);
+            }
+            if (!rolesRes.pageCount || pageNumber >= rolesRes.pageCount) break;
+          }
+        } catch {
+          // graceful if 403
+        }
+        return map;
+      })()
     ]);
-
-    const roleMap = new Map<string, string>();
-    for (const role of rolesRes.entities ?? []) {
-      if (role.id && role.name) roleMap.set(role.id, role.name);
-    }
 
     const nowMs = Date.now();
     const clients: OAuthClientSummary[] = (clientsRes.entities ?? []).map((client) => {
@@ -184,7 +194,9 @@ async function fetchOAuthSecurityInventory(organizationId: string): Promise<{
         ...((client.roleDivisions ?? []).map((rd) => rd.roleId).filter((id): id is string => Boolean(id)))
       ];
       const uniqueRoleIds = [...new Set(rawRoleIds)];
-      const roles = uniqueRoleIds.map((id) => roleMap.get(id) ?? id);
+      const roles = uniqueRoleIds.map((id) =>
+        roleMap.get(id) ?? (roleMap.size === 0 ? "Rol asignado (sin permiso authorization:role:view)" : id)
+      );
       const hasAdminRole = roles.some((r) => /admin|master|super/i.test(r));
       const allDivisions = (client.roleDivisions ?? []).some((rd) => rd.divisionId === "*");
       const validity = typeof client.accessTokenValiditySeconds === "number" ? client.accessTokenValiditySeconds : null;

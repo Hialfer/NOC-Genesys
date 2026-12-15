@@ -3,6 +3,7 @@ import { computed, onMounted, onUnmounted, ref } from "vue";
 import { Activity, Bell, LogOut, Pause, Play, RefreshCw } from "@lucide/vue";
 import { setApiToken } from "./api";
 import DashboardView from "./components/DashboardView.vue";
+import ExternalStatusWidgets from "./components/ExternalStatusWidgets.vue";
 import OrganizationSidebar from "./components/OrganizationSidebar.vue";
 import WallboardView from "./components/WallboardView.vue";
 import { useNocDashboard } from "./composables/useNocDashboard";
@@ -141,6 +142,7 @@ const sidebarStatuses = computed(() => {
           <span class="topbar-muted">{{ globalView ? "Todas las organizaciones" : "Vista general" }}</span>
         </div>
         <div class="topbar-actions">
+          <ExternalStatusWidgets />
           <span class="clock">{{ currentTime }}</span>
           <label class="refresh-select">
             <span>Actualizar</span>

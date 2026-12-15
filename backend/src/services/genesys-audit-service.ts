@@ -105,7 +105,7 @@ interface AuditCacheEntry {
   data: AuditQueryResult;
 }
 
-const AUDIT_CACHE_TTL_MS = 3 * 60_000;
+const AUDIT_CACHE_TTL_MS = 10_000;
 const DIRECTORY_CACHE_TTL_MS = 5 * 60_000;
 const MAX_AUDIT_RANGE_MS = 14 * 24 * 60 * 60 * 1000;
 const auditCache = new Map<string, AuditCacheEntry>();

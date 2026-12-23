@@ -21,7 +21,10 @@ app.use(
         callback(null, true);
         return;
       }
-      if (config.corsOrigins.includes(origin)) {
+      if (
+        config.corsOrigins.includes(origin) ||
+        (config.NODE_ENV !== "production" && /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin))
+      ) {
         callback(null, true);
         return;
       }

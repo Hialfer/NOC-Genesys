@@ -10,6 +10,7 @@ interface PresenceSummary {
   onQueue: number;
   offQueue: number;
   interactingOffline: number;
+  notResponding: number;
 }
 
 interface EdgeSummary {
@@ -107,7 +108,8 @@ export async function getRealPresence(organizationId: string, signal?: AbortSign
     acw: 0,
     onQueue: 0,
     offQueue: 0,
-    interactingOffline: 0
+    interactingOffline: 0,
+    notResponding: 0
   };
   for (const user of users) {
     const presence = user.presence?.presenceDefinition?.systemPresence?.toLocaleLowerCase();
@@ -137,6 +139,8 @@ export async function getRealPresence(organizationId: string, signal?: AbortSign
       routingStatus === "acw"
     ) {
       result.acw++;
+    } else if (routingStatus === "not_responding") {
+      result.notResponding++;
     } else if (routingStatus === "idle") {
       result.available++;
     }
@@ -440,12 +444,22 @@ export async function getRealAnalytics(organizationId: string, signal?: AbortSig
       }
 
       criticalQueues = [...queueMetrics.values()]
-        .filter((queue) => queue.waiting > 0 || queue.interactingAgents > 0)
+        .filter(
+          (queue) =>
+            queue.waiting > 0 ||
+            queue.interactingAgents > 0 ||
+            queue.availableAgents > 0 ||
+            queue.onBreakAgents > 0 ||
+            queue.acwAgents > 0
+        )
         .sort(
           (left, right) =>
             right.waiting - left.waiting ||
             right.longestWaitingSeconds - left.longestWaitingSeconds ||
-            right.interactingAgents - left.interactingAgents
+            right.interactingAgents - left.interactingAgents ||
+            right.availableAgents - left.availableAgents ||
+            right.acwAgents - left.acwAgents ||
+            right.onBreakAgents - left.onBreakAgents
         );
     }
   } catch (error) {

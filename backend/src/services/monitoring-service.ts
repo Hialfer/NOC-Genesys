@@ -80,7 +80,8 @@ async function computeMonitoringSnapshot(organizationId: string): Promise<Monito
     acw: 0,
     onQueue: 0,
     offQueue: 0,
-    interactingOffline: 0
+    interactingOffline: 0,
+    notResponding: 0
   };
   let presenceAvailable = false;
   if (presenceResult.status === "fulfilled") {

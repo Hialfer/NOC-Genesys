@@ -234,6 +234,206 @@ function extractIntents(cfg: Record<string, unknown>): FlowIntentDetail[] {
     .sort((a, b) => b.utteranceCount - a.utteranceCount || a.name.localeCompare(b.name));
 }
 
+export interface UtteranceUpdateItem {
+  intentName: string;
+  utterances: string[];
+}
+
+export interface UtteranceUpdateResult {
+  updated: boolean;
+  matchedIntents: number;
+  addedUtterances: number;
+  message: string;
+  permissionError?: string;
+}
+
+export async function updateFlowUtterances(
+  orgId: string,
+  flowId: string,
+  updates: UtteranceUpdateItem[]
+): Promise<UtteranceUpdateResult> {
+  if (!updates || updates.length === 0) {
+    return {
+      updated: false,
+      matchedIntents: 0,
+      addedUtterances: 0,
+      message: "No se recibieron intenciones o utterances para actualizar."
+    };
+  }
+
+  try {
+    const flowConfig = await genesysRequest<{
+      name?: string;
+      nlu?: { domain?: { id?: string; version?: { id?: string } } };
+      nluDomainId?: string;
+    }>(orgId, `/api/v2/flows/${encodeURIComponent(flowId)}/latestconfiguration`);
+
+    let domainId = flowConfig.nlu?.domain?.id ?? flowConfig.nluDomainId;
+    let availableDomainNames: string[] = [];
+    if (!domainId) {
+      const flowInfo = await genesysRequest<{ name?: string }>(
+        orgId,
+        `/api/v2/flows/${encodeURIComponent(flowId)}`
+      ).catch(() => ({ name: flowConfig.name }));
+      const flowName = (flowInfo.name ?? flowConfig.name ?? "").trim().toLowerCase();
+
+      const domainsRes = await genesysRequest<{
+        entities?: Array<{ id?: string; name?: string }>;
+      }>(orgId, `/api/v2/languageunderstanding/domains?pageSize=100`).catch(() => ({ entities: [] }));
+
+      const domains = domainsRes.entities ?? [];
+      availableDomainNames = domains.map((d) => d.name ?? d.id ?? "").filter(Boolean);
+      const matchedDomain =
+        domains.find((d) => d.name && flowName && d.name.trim().toLowerCase() === flowName) ??
+        domains.find((d) => d.name && flowName && d.name.trim().toLowerCase().includes(flowName)) ??
+        domains.find((d) => d.name && flowName && flowName.includes(d.name.trim().toLowerCase()));
+      domainId = matchedDomain?.id;
+    }
+
+    if (!domainId) {
+      return {
+        updated: false,
+        matchedIntents: 0,
+        addedUtterances: 0,
+        message:
+          availableDomainNames.length > 0
+            ? `No se encontró un dominio NLU para este flujo. Dominios disponibles: ${availableDomainNames.slice(0, 8).join(", ")}.`
+            : "Este flujo no tiene un dominio NLU editable asociado en su configuración (y no se encontraron dominios en /api/v2/languageunderstanding/domains)."
+      };
+    }
+
+    const versionsRes = await genesysRequest<{
+      entities?: Array<{
+        id: string;
+        published?: boolean;
+        intents?: Array<{ name: string; utterances?: Array<{ segments?: Array<{ text?: string }> }> }>;
+      }>;
+    }>(orgId, `/api/v2/languageunderstanding/domains/${encodeURIComponent(domainId)}/versions?pageSize=10`);
+
+    const draftVersion =
+      versionsRes.entities?.find((v) => v.published === false) ?? versionsRes.entities?.[0];
+    if (!draftVersion?.id || !draftVersion.intents) {
+      return {
+        updated: false,
+        matchedIntents: 0,
+        addedUtterances: 0,
+        message: "No se encontró una versión editable del dominio NLU."
+      };
+    }
+
+    const updateMap = new Map<string, { name: string; utterances: string[] }>();
+    for (const u of updates) {
+      const cleanName = u.intentName.trim();
+      const key = cleanName.toLowerCase();
+      if (!key) continue;
+      const entry = updateMap.get(key);
+      if (entry) {
+        entry.utterances.push(...u.utterances);
+      } else {
+        updateMap.set(key, { name: cleanName, utterances: [...u.utterances] });
+      }
+    }
+
+    let matchedIntents = 0;
+    let addedUtterances = 0;
+    const handledKeys = new Set<string>();
+
+    for (const intent of draftVersion.intents) {
+      const key = intent.name.trim().toLowerCase();
+      const incoming = updateMap.get(key);
+      if (!incoming || incoming.utterances.length === 0) continue;
+      handledKeys.add(key);
+      matchedIntents++;
+      const existing = new Set(
+        (intent.utterances ?? [])
+          .map((ut) => (ut.segments ?? []).map((s) => s.text ?? "").join("").trim().toLowerCase())
+          .filter(Boolean)
+      );
+      if (!intent.utterances) intent.utterances = [];
+      for (const phrase of incoming.utterances) {
+        const clean = phrase.trim();
+        if (!clean || existing.has(clean.toLowerCase())) continue;
+        existing.add(clean.toLowerCase());
+        intent.utterances.push({ segments: [{ text: clean }] });
+        addedUtterances++;
+      }
+    }
+
+    for (const [key, incoming] of updateMap.entries()) {
+      if (handledKeys.has(key) || incoming.utterances.length === 0) continue;
+      const existing = new Set<string>();
+      const newUtterances: Array<{ segments: Array<{ text: string }> }> = [];
+      for (const phrase of incoming.utterances) {
+        const clean = phrase.trim();
+        if (!clean || existing.has(clean.toLowerCase())) continue;
+        existing.add(clean.toLowerCase());
+        newUtterances.push({ segments: [{ text: clean }] });
+        addedUtterances++;
+      }
+      if (newUtterances.length > 0) {
+        (draftVersion.intents as Array<Record<string, unknown>>).push({
+          name: incoming.name,
+          utterances: newUtterances,
+          entityTypeBindings: []
+        });
+        matchedIntents++;
+      }
+    }
+
+    if (matchedIntents === 0 || addedUtterances === 0) {
+      return {
+        updated: false,
+        matchedIntents,
+        addedUtterances: 0,
+        message:
+          matchedIntents === 0
+            ? "Ninguna intención del archivo coincidió con las intenciones del flujo."
+            : "Todas las utterances del archivo ya existen en las intenciones del flujo."
+      };
+    }
+
+    await genesysRequest(
+      orgId,
+      `/api/v2/languageunderstanding/domains/${encodeURIComponent(domainId)}/versions/${encodeURIComponent(draftVersion.id)}`,
+      {
+        method: "PUT",
+        body: JSON.stringify(draftVersion)
+      }
+    );
+
+    await genesysRequest(
+      orgId,
+      `/api/v2/languageunderstanding/domains/${encodeURIComponent(domainId)}/versions/${encodeURIComponent(draftVersion.id)}/train`,
+      { method: "POST" }
+    ).catch(() => undefined);
+
+    return {
+      updated: true,
+      matchedIntents,
+      addedUtterances,
+      message: `Se agregaron ${addedUtterances} nuevas utterances en ${matchedIntents} intenciones y se inició el entrenamiento NLU.`
+    };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (msg.includes("403") || msg.toLowerCase().includes("forbidden") || msg.toLowerCase().includes("permission")) {
+      return {
+        updated: false,
+        matchedIntents: 0,
+        addedUtterances: 0,
+        permissionError:
+          "El cliente OAuth no tiene permisos para editar NLU/Utterances (requiere languageunderstanding:domain:edit y architect:flow:view).",
+        message: "Permisos OAuth insuficientes para actualizar utterances."
+      };
+    }
+    return {
+      updated: false,
+      matchedIntents: 0,
+      addedUtterances: 0,
+      message: msg || "Error al actualizar utterances en Genesys Cloud."
+    };
+  }
+}
+
 export async function getFlowBlueprint(
   organizationId: string,
   flowId: string

@@ -51,6 +51,7 @@ export interface MonitoringSnapshot {
       onQueue: number;
       offQueue: number;
       interactingOffline: number;
+      notResponding?: number;
     };
   };
   criticalQueues: Array<{

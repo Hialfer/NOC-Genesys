@@ -181,6 +181,14 @@ export interface ConversationDiagnosis {
       }>;
     }>;
   };
+  digitalTranscript?: Array<{
+    id: string;
+    timestamp: string | null;
+    sender: string;
+    senderType: string;
+    text: string;
+  }>;
+  participantAttributes?: Record<string, string>;
   rawAvailable: boolean;
 }
 
@@ -811,4 +819,34 @@ export interface FlowBlueprintResult {
       detail: string | null;
     }>;
   }>;
+}
+
+export type RecordingJobAction = "ARCHIVE" | "DELETE" | "EXPORT";
+
+export interface RecordingJobSummary {
+  id: string;
+  state: string;
+  action: string;
+  totalRecordings: number | null;
+  totalProcessedRecordings: number | null;
+  totalSkippedRecordings: number | null;
+  totalFailedRecordings: number | null;
+  dateCreated: string | null;
+  dateModified: string | null;
+  raw: Record<string, unknown>;
+}
+
+export interface StorageUsageSummary {
+  available: boolean;
+  startDate: string;
+  endDate: string;
+  reportStatus: string | null;
+  usedGb: number | null;
+  limitGb: number | null;
+  percentUsed: number | null;
+  totalConversations?: number;
+  totalRecordings?: number;
+  byMedia?: Record<string, { count: number; mb: number }>;
+  severity: "Operativo" | "Advertencia" | "Crítica" | "Sin datos";
+  message: string | null;
 }

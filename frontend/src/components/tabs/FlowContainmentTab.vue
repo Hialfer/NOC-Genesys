@@ -2,7 +2,14 @@
 import { computed, ref, watch } from "vue";
 import * as XLSX from "xlsx";
 import { Activity, AlertTriangle, Bot, CheckCircle2, FileDown, GitBranch, Search, XCircle } from "@lucide/vue";
-import { fetchFlowBlueprint, fetchOrganizationFlows, isAbortError } from "../../api";
+import {
+  fetchFlowBlueprint,
+  fetchOrganizationFlows,
+  isAbortError,
+  updateFlowUtterancesApi,
+  type UtteranceUpdateItem,
+  type UtteranceUpdateResult
+} from "../../api";
 import type {
   FlowBlueprintResult,
   FlowContainmentSummary,
@@ -27,6 +34,69 @@ const flowsList = ref<FlowListItem[]>([]);
 const flowsLoading = ref(false);
 const flowsError = ref("");
 const selectedFlowId = ref("");
+const utteranceFileUpdates = ref<UtteranceUpdateItem[]>([]);
+const utteranceFileName = ref("");
+const utteranceUpdating = ref(false);
+const utteranceUpdateResult = ref<UtteranceUpdateResult | null>(null);
+
+async function handleUtteranceFileUpload(event: Event): Promise<void> {
+  const input = event.target as HTMLInputElement;
+  const file = input.files?.[0];
+  if (!file) return;
+  utteranceFileName.value = file.name;
+  utteranceUpdateResult.value = null;
+
+  const buffer = await file.arrayBuffer();
+  const wb = XLSX.read(buffer, { type: "array" });
+  const firstSheet = wb.SheetNames[0];
+  if (!firstSheet) return;
+  const rows = XLSX.utils.sheet_to_json<string[]>(wb.Sheets[firstSheet]!, { header: 1 });
+
+  const parsed: UtteranceUpdateItem[] = [];
+  for (let i = 1; i < rows.length; i++) {
+    const row = rows[i];
+    if (!row || row.length < 2) continue;
+    const intentName = String(row[0] ?? "").trim();
+    const rawPhrases = String(row[1] ?? "").trim();
+    if (!intentName || !rawPhrases) continue;
+    const utterances = rawPhrases
+      .split(/[•|\n]+/)
+      .map((p) => p.trim())
+      .filter((p) => p.length > 0);
+    if (utterances.length > 0) {
+      parsed.push({ intentName, utterances });
+    }
+  }
+  utteranceFileUpdates.value = parsed;
+  input.value = "";
+}
+
+async function applyUtteranceUpdates(): Promise<void> {
+  if (!selectedFlowId.value || utteranceFileUpdates.value.length === 0) return;
+  utteranceUpdating.value = true;
+  utteranceUpdateResult.value = null;
+  try {
+    utteranceUpdateResult.value = await updateFlowUtterancesApi(
+      props.organizationId,
+      selectedFlowId.value,
+      utteranceFileUpdates.value
+    );
+    if (utteranceUpdateResult.value.updated) {
+      utteranceFileUpdates.value = [];
+      await analyzeSelectedFlow();
+    }
+  } catch (err) {
+    utteranceUpdateResult.value = {
+      updated: false,
+      matchedIntents: 0,
+      addedUtterances: 0,
+      message: err instanceof Error ? err.message : "Error al actualizar utterances"
+    };
+  } finally {
+    utteranceUpdating.value = false;
+  }
+}
+
 const blueprint = ref<FlowBlueprintResult | null>(null);
 const blueprintLoading = ref(false);
 const blueprintError = ref("");
@@ -702,30 +772,6 @@ const warningFlowCount = computed(
         </div>
       </article>
 
-      <!-- Formulas reference -->
-      <article class="panel fc-formula-card">
-        <div class="panel-heading">
-          <div><span class="eyebrow">FÓRMULAS · NOC</span><h3>Cálculo de tasas</h3></div>
-        </div>
-        <div class="fc-formula-body">
-          <div class="fc-formula">
-            <strong>Tasa de Contención Neta (%)</strong>
-            <code>= (Desconexiones con Outcome SUCCESS / Total entradas al bot) × 100</code>
-          </div>
-          <div class="fc-formula">
-            <strong>Tasa de Escape por Fallo (%)</strong>
-            <code>= (Salidas a cola por Error / Max Retries / Total salidas a cola) × 100</code>
-          </div>
-          <div class="fc-formula">
-            <strong>Señal de alerta: Caída súbita</strong>
-            <code>Contención 1h cae ≥ 15 pp respecto al promedio 24h → posible falla en Data Action interna o troncal.</code>
-          </div>
-          <div class="fc-formula">
-            <strong>Señal de alerta: Bucle de reintentos</strong>
-            <code>tFlow reciente ≥ 1.6× el promedio con contención &lt; 50% → usuarios atrapados en menú/validación.</code>
-          </div>
-        </div>
-      </article>
     </template>
   </template>
 
@@ -749,23 +795,42 @@ const warningFlowCount = computed(
       <button type="button" class="primary-button" :disabled="!selectedFlowId || blueprintLoading" @click="analyzeSelectedFlow">
         {{ blueprintLoading ? "Analizando..." : "Analizar flujo" }}
       </button>
-      <button
-        v-if="blueprint && blueprint.available"
-        type="button"
-        class="tel-refresh-btn"
-        @click="downloadIntentsCsv"
-      >
-        <FileDown :size="15" /> Excel 1: Reporte 1
-      </button>
       <label v-if="blueprint && blueprint.available" class="tel-refresh-btn fc-upload-button">
-        {{ conversationAnalysisLoading ? "Analizando export..." : "Analizar export de chat" }}
+        Cargar Utterances (Excel / CSV)
         <input
           type="file"
           accept=".csv,.xlsx,.xls"
-          :disabled="conversationAnalysisLoading"
-          @change="loadConversationExport"
+          :disabled="utteranceUpdating"
+          @change="handleUtteranceFileUpload"
         />
       </label>
+    </div>
+
+    <div v-if="utteranceFileUpdates.length > 0" class="fc-utterance-bar">
+      <span>
+        Archivo <strong>{{ utteranceFileName }}</strong>: {{ utteranceFileUpdates.length }} intenciones listas para actualizar.
+      </span>
+      <div class="fc-utterance-actions">
+        <button
+          type="button"
+          class="tel-refresh-btn"
+          :disabled="utteranceUpdating"
+          @click="utteranceFileUpdates = []; utteranceFileName = ''; utteranceUpdateResult = null"
+        >
+          Cancelar
+        </button>
+        <button type="button" class="primary-button" :disabled="utteranceUpdating" @click="applyUtteranceUpdates">
+          {{ utteranceUpdating ? "Actualizando en Genesys..." : "Actualizar Utterances en Genesys" }}
+        </button>
+      </div>
+    </div>
+
+    <div
+      v-if="utteranceUpdateResult"
+      class="fc-utterance-bar"
+      :class="utteranceUpdateResult.updated ? 'ok' : 'warn'"
+    >
+      <span>{{ utteranceUpdateResult.permissionError || utteranceUpdateResult.message }}</span>
     </div>
 
     <div v-if="flowsError" class="table-message table-error">{{ flowsError }}</div>

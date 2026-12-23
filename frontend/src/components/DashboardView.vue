@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, onUnmounted, ref, watch } from "vue";
-import { Activity, AlertTriangle, Bot, ClipboardList, Radio, Search, Server, ShieldCheck, Signal } from "@lucide/vue";
+import { computed, defineAsyncComponent, onUnmounted, ref, watch } from "vue";
+import { Activity, AlertTriangle, Bot, CalendarClock, ClipboardList, HardDrive, Radio, Search, Server, ShieldCheck, Signal } from "@lucide/vue";
 import {
   diagnoseConversation,
   fetchCertificateAuthorities,
@@ -22,14 +22,15 @@ import type {
 } from "../types";
 import { formatTimeSeconds } from "../utils/formatters";
 import StatusBadge from "./StatusBadge.vue";
-import AlertsTab from "./tabs/AlertsTab.vue";
-import AuditTab from "./tabs/AuditTab.vue";
-import CertificatesTab from "./tabs/CertificatesTab.vue";
-import DiagnosisTab from "./tabs/DiagnosisTab.vue";
-import FlowContainmentTab from "./tabs/FlowContainmentTab.vue";
-import IntegrationsTab from "./tabs/IntegrationsTab.vue";
 import SummaryTab from "./tabs/SummaryTab.vue";
-import TelephonyTab from "./tabs/TelephonyTab.vue";
+const AlertsTab = defineAsyncComponent(() => import("./tabs/AlertsTab.vue"));
+const AuditTab = defineAsyncComponent(() => import("./tabs/AuditTab.vue"));
+const CertificatesTab = defineAsyncComponent(() => import("./tabs/CertificatesTab.vue"));
+const DiagnosisTab = defineAsyncComponent(() => import("./tabs/DiagnosisTab.vue"));
+const FlowContainmentTab = defineAsyncComponent(() => import("./tabs/FlowContainmentTab.vue"));
+const IntegrationsTab = defineAsyncComponent(() => import("./tabs/IntegrationsTab.vue"));
+const RecordingsTab = defineAsyncComponent(() => import("./tabs/RecordingsTab.vue"));
+const TelephonyTab = defineAsyncComponent(() => import("./tabs/TelephonyTab.vue"));
 
 const props = defineProps<{
   organization: Organization;
@@ -52,6 +53,7 @@ const tabs = [
   "Certificados",
   "Auditoría",
   "Diagnóstico",
+  "Storage",
   "Alertas"
 ];
 
@@ -82,10 +84,20 @@ const telephonyDiagLoading = ref(false);
 const telephonyDiagError = ref("");
 const telephonyWindowHours = ref(2);
 
+const auditBadgeDismissed = ref(false);
+
 const auditCriticalCount = computed(() => {
+  if (auditBadgeDismissed.value) return 0;
   if (auditData.value) return auditData.value.criticalSecurityCount;
   return props.snapshot?.recentChanges.filter((item) => item.securityFlag === "Crítica").length ?? 0;
 });
+
+function selectTab(tab: (typeof tabs)[number]): void {
+  activeTab.value = tab;
+  if (tab === "Auditoría") {
+    auditBadgeDismissed.value = true;
+  }
+}
 
 let tabController: AbortController | null = null;
 let diagnosisController: AbortController | null = null;
@@ -282,26 +294,28 @@ onUnmounted(() => {
     </header>
 
     <nav class="tabs" aria-label="Secciones de monitoreo">
-      <button v-for="(tab, index) in tabs" :key="tab" :class="{ active: activeTab === tab }" @click="activeTab = tab">
-        <component :is="[Activity, Radio, Bot, Server, ShieldCheck, ClipboardList, Search, AlertTriangle][index]" :size="16" />
+      <button v-for="(tab, index) in tabs" :key="tab" :class="{ active: activeTab === tab }" @click="selectTab(tab)">
+        <component :is="[Activity, Radio, Bot, Server, ShieldCheck, CalendarClock, ClipboardList, Search, HardDrive, AlertTriangle][index]" :size="16" />
         {{ tab }}
         <span v-if="tab === 'Alertas' && activeAlerts.length" class="tab-count">{{ activeAlerts.length }}</span>
         <span v-if="tab === 'Auditoría' && auditCriticalCount > 0" class="tab-count tab-count-crit">{{ auditCriticalCount }}</span>
       </button>
     </nav>
 
-    <div v-if="!snapshot" class="dashboard-empty">
-      <div class="empty-icon"><Activity :size="24" /></div>
-      <strong>{{ loading ? "Consultando Genesys Cloud" : "Esperando datos de monitoreo" }}</strong>
-      <span>{{ loading ? "Obteniendo métricas de la organización." : "Selecciona una organización para consultar su tablero." }}</span>
-    </div>
+    <Transition name="tab-fade" mode="out-in">
+      <div v-if="!snapshot" key="empty" class="dashboard-empty">
+        <div class="empty-icon"><Activity :size="24" /></div>
+        <strong>{{ loading ? "Consultando Genesys Cloud" : "Esperando datos de monitoreo" }}</strong>
+        <span>{{ loading ? "Obteniendo métricas de la organización." : "Selecciona una organización para consultar su tablero." }}</span>
+      </div>
 
-    <SummaryTab
-      v-else-if="activeTab === 'Resumen'"
-      :snapshot="snapshot"
-      :active-alerts-count="activeAlerts.length"
-      @navigate="activeTab = $event"
-    />
+      <SummaryTab
+        v-else-if="activeTab === 'Resumen'"
+        key="Resumen"
+        :snapshot="snapshot"
+        :active-alerts-count="activeAlerts.length"
+        @navigate="activeTab = $event"
+      />
     <TelephonyTab
       v-else-if="activeTab === 'Telefonía y red'"
       :snapshot="snapshot"
@@ -350,6 +364,10 @@ onUnmounted(() => {
       :error="auditError"
       @filter="applyAuditFilter"
     />
+    <RecordingsTab
+      v-else-if="activeTab === 'Storage'"
+      :organization-id="organization.id"
+    />
     <AlertsTab
       v-else
       :snapshot="snapshot"
@@ -357,5 +375,6 @@ onUnmounted(() => {
       @acknowledge="emit('acknowledge', $event)"
       @open-audit="activeTab = 'Auditoría'"
     />
+    </Transition>
   </section>
 </template>

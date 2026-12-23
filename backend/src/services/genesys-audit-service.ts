@@ -474,7 +474,12 @@ export async function queryAuditLogs(
           "/api/v2/audits/query/realtime",
           {
             method: "POST",
-            body: { interval: `${startDate}/${endDate}`, pageSize, pageNumber: 1 }
+            body: {
+              interval: `${startDate}/${endDate}`,
+              pageSize,
+              pageNumber: 1,
+              sort: [{ name: "Timestamp", sortOrder: "DESC" }]
+            }
           }
         ),
         loadIdentityDirectory(organizationId)
@@ -488,7 +493,12 @@ export async function queryAuditLogs(
             "/api/v2/audits/query/realtime",
             {
               method: "POST",
-              body: { interval: `${startDate}/${endDate}`, pageSize, pageNumber: 2 }
+              body: {
+                interval: `${startDate}/${endDate}`,
+                pageSize,
+                pageNumber: 2,
+                sort: [{ name: "Timestamp", sortOrder: "DESC" }]
+              }
             }
           );
           rawRecords.push(...(secondPage.entities ?? []));

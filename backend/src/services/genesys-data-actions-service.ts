@@ -383,7 +383,7 @@ export async function getIntegrationsAlerts(organizationId: string): Promise<
   return alerts;
 }
 
-const DATA_ACTIONS_CACHE_TTL_MS = 60_000;
+const DATA_ACTIONS_CACHE_TTL_MS = 10_000;
 const dataActionsCache = new Map<
   string,
   { expiresAt: number; data: Awaited<ReturnType<typeof computeListDataActions>> }

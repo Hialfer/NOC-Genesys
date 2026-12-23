@@ -196,6 +196,36 @@ const playableRecordingSegments = computed<AudioSegment[]>(() =>
     }))
 );
 
+const primaryMediaInfo = computed(() => {
+  const d = props.diagnosis;
+  if (!d) return { raw: "unknown", label: "Sin datos", isVoice: true };
+  const mediaTypes = new Set<string>();
+  for (const p of d.participants) {
+    for (const s of p.sessions ?? []) {
+      if (s.mediaType) mediaTypes.add(s.mediaType.toLowerCase());
+    }
+  }
+  const recMedia = d.recordings?.items?.[0]?.media?.toLowerCase();
+  if (recMedia && mediaTypes.size === 0) mediaTypes.add(recMedia);
+
+  const raw = Array.from(mediaTypes)[0] ?? "voice";
+  const isVoice = raw === "voice" || raw === "audio" || raw === "callback";
+  const labelMap: Record<string, string> = {
+    voice: "Voz (voice)",
+    audio: "Audio (audio)",
+    message: "Mensajería (message / WhatsApp / SMS)",
+    email: "Correo electrónico (email)",
+    chat: "Webchat (chat)",
+    callback: "Callback (callback)",
+    screenshare: "Pantalla compartida (screenshare)"
+  };
+  return {
+    raw,
+    label: labelMap[raw] ?? raw,
+    isVoice
+  };
+});
+
 const consolidatedRecordingMeta = computed(() => {
   const items = recordingItems.value;
   if (!items.length) return null;
@@ -326,6 +356,7 @@ function downloadPcapReport(): void {
       <div><span>Inicio</span><strong>{{ diagnosis.conversationStart ? formatDateTimeMedium(diagnosis.conversationStart) : "Sin datos" }}</strong></div>
       <div><span>Fin</span><strong>{{ diagnosis.conversationEnd ? formatDateTimeMedium(diagnosis.conversationEnd) : "Sin datos" }}</strong></div>
       <div><span>Dirección</span><strong>{{ diagnosis.originatingDirection ?? "Sin datos" }}</strong></div>
+      <div><span>Tipo de medio</span><strong>{{ primaryMediaInfo.label }}</strong></div>
       <div><span>Origen</span><strong>{{ diagnosis.source }}</strong></div>
       <div><span>Duración</span><strong>{{ diagnosis.durationSeconds === null ? "Sin datos" : formatWait(diagnosis.durationSeconds) }}</strong></div>
       <div><span>Architect flow</span><strong>{{ diagnosis.architectFlow ?? "Sin datos" }}</strong></div>
@@ -341,8 +372,8 @@ function downloadPcapReport(): void {
       <article class="panel">
         <div class="panel-heading">
           <div>
-            <span class="eyebrow">AUDIO · GRABACIÓN REAL</span>
-            <h3>Grabación de la llamada ({{ diagnosis.recordings?.items.length ?? 0 }})</h3>
+            <span class="eyebrow">{{ primaryMediaInfo.isVoice ? "AUDIO · GRABACIÓN REAL" : `MEDIO DIGITAL · ${primaryMediaInfo.raw.toUpperCase()}` }}</span>
+            <h3>{{ primaryMediaInfo.isVoice ? "Grabación de la llamada" : "Registro de interacción digital" }} ({{ diagnosis.recordings?.items.length ?? 0 }})</h3>
           </div>
           <AudioLines :size="18" />
         </div>
@@ -390,9 +421,55 @@ function downloadPcapReport(): void {
             </div>
 
             <MergedAudioPlayer
-              v-if="playableRecordingSegments.length"
+              v-if="primaryMediaInfo.isVoice && playableRecordingSegments.length"
               :segments="playableRecordingSegments"
             />
+            <div v-else-if="!primaryMediaInfo.isVoice" class="digital-sections">
+              <div
+                v-if="diagnosis.participantAttributes && Object.keys(diagnosis.participantAttributes).length"
+                class="digital-subpanel"
+              >
+                <div class="digital-subpanel-head">
+                  <span class="eyebrow">PARTICIPANT DATA · FLOW / BOT</span>
+                  <strong>{{ Object.keys(diagnosis.participantAttributes).length }} atributos</strong>
+                </div>
+                <div class="digital-attrs-grid">
+                  <div
+                    v-for="(val, key) in diagnosis.participantAttributes"
+                    :key="key"
+                    class="digital-attr-item"
+                    :class="{ 'digital-attr-wide': String(val).length > 60 }"
+                  >
+                    <span class="digital-attr-key">{{ key }}</span>
+                    <span class="digital-attr-val">{{ val }}</span>
+                  </div>
+                </div>
+              </div>
+
+              <div class="digital-subpanel">
+                <div class="digital-subpanel-head">
+                  <span class="eyebrow">TRANSCRIPCIÓN DE LA CONVERSACIÓN</span>
+                  <strong>{{ diagnosis.digitalTranscript?.length ?? 0 }} mensajes</strong>
+                </div>
+                <div v-if="diagnosis.digitalTranscript?.length" class="digital-transcript-list">
+                  <div
+                    v-for="msg in diagnosis.digitalTranscript"
+                    :key="msg.id"
+                    class="digital-msg-item"
+                    :class="msg.senderType === 'customer' ? 'msg-customer' : 'msg-bot'"
+                  >
+                    <div class="digital-msg-meta">
+                      <strong>{{ msg.sender }} <small>({{ msg.senderType }})</small></strong>
+                      <span v-if="msg.timestamp">{{ formatDateTimeMedium(msg.timestamp) }}</span>
+                    </div>
+                    <p class="digital-msg-text">{{ msg.text }}</p>
+                  </div>
+                </div>
+                <div v-else class="table-message">
+                  No hay transcripción de mensajes disponible para esta conversación.
+                </div>
+              </div>
+            </div>
             <div v-else class="table-message">
               <template v-if="consolidatedRecordingMeta.fileState === 'ARCHIVED'">
                 La grabación está archivada en almacenamiento frío (ARCHIVED) y requiere restauración en Genesys Cloud para reproducirse.

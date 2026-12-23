@@ -236,3 +236,277 @@ export async function fetchExternalStatus(
   const query = forceRefresh ? "?refresh=true" : "";
   return request<ExternalStatusResponse>(`/api/external-status${query}`, signal);
 }
+
+
+export interface ScheduleRef {
+  id: string;
+  name?: string;
+}
+
+export interface GenesysSchedule {
+  id: string;
+  name: string;
+  description?: string;
+  start: string;
+  end: string;
+  rrule?: string;
+  version?: number;
+}
+
+export interface GenesysScheduleGroup {
+  id: string;
+  name: string;
+  description?: string;
+  timeZone: string;
+  openSchedules: ScheduleRef[];
+  closedSchedules: ScheduleRef[];
+  holidaySchedules: ScheduleRef[];
+  version?: number;
+}
+
+export interface GenesysQueueSummary {
+  id: string;
+  name: string;
+  memberCount?: number;
+}
+
+export interface ScheduleAutomationJob {
+  id: string;
+  organizationId: string;
+  targetType: "schedule" | "scheduleGroup";
+  targetId: string;
+  targetName: string;
+  runAt: string;
+  description: string;
+  payload: Record<string, unknown>;
+  status: "pending" | "executed" | "failed" | "cancelled";
+  error?: string;
+  createdAt: string;
+}
+
+export interface SchedulesOverviewResult {
+  available: boolean;
+  permissionError?: string;
+  requiredPermissions: string[];
+  scheduleGroups: GenesysScheduleGroup[];
+  schedules: GenesysSchedule[];
+  queues: GenesysQueueSummary[];
+  automations: ScheduleAutomationJob[];
+}
+
+export async function fetchSchedulesOverview(
+  orgId: string,
+  signal?: AbortSignal
+): Promise<SchedulesOverviewResult> {
+  return request<SchedulesOverviewResult>(
+    `/api/schedules?orgId=${encodeURIComponent(orgId)}`,
+    signal
+  );
+}
+
+async function mutateJson<T>(url: string, method: "POST" | "PUT" | "DELETE", body?: unknown): Promise<T> {
+  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  if (memoryApiToken) headers.Authorization = `Bearer ${memoryApiToken}`;
+  const res = await fetch(url, {
+    method,
+    headers,
+    body: body !== undefined ? JSON.stringify(body) : undefined
+  });
+  if (!res.ok) {
+    const errBody = (await res.json().catch(() => ({}))) as ApiErrorBody;
+    throw new Error(errBody.error?.message || `Error HTTP ${res.status}`);
+  }
+  return (await res.json()) as T;
+}
+
+export async function createSchedule(
+  orgId: string,
+  payload: { name: string; start: string; end: string; rrule?: string; description?: string }
+): Promise<GenesysSchedule> {
+  return mutateJson<GenesysSchedule>("/api/schedules", "POST", { orgId, ...payload });
+}
+
+export async function updateSchedule(
+  orgId: string,
+  scheduleId: string,
+  payload: { name: string; start: string; end: string; rrule?: string; description?: string; version?: number }
+): Promise<GenesysSchedule> {
+  return mutateJson<GenesysSchedule>(
+    `/api/schedules/${encodeURIComponent(scheduleId)}`,
+    "PUT",
+    { orgId, ...payload }
+  );
+}
+
+export async function deleteSchedule(
+  orgId: string,
+  scheduleId: string
+): Promise<{ deleted: boolean }> {
+  return mutateJson<{ deleted: boolean }>(
+    `/api/schedules/${encodeURIComponent(scheduleId)}?orgId=${encodeURIComponent(orgId)}`,
+    "DELETE"
+  );
+}
+
+export async function updateScheduleGroup(
+  orgId: string,
+  scheduleGroupId: string,
+  payload: {
+    name: string;
+    timeZone: string;
+    openSchedules: ScheduleRef[];
+    closedSchedules: ScheduleRef[];
+    holidaySchedules: ScheduleRef[];
+    description?: string;
+    version?: number;
+  }
+): Promise<GenesysScheduleGroup> {
+  return mutateJson<GenesysScheduleGroup>(
+    `/api/schedule-groups/${encodeURIComponent(scheduleGroupId)}`,
+    "PUT",
+    { orgId, ...payload }
+  );
+}
+
+export async function createScheduleAutomationJob(payload: {
+  organizationId: string;
+  targetType: "schedule" | "scheduleGroup";
+  targetId: string;
+  targetName: string;
+  runAt: string;
+  description: string;
+  payload: Record<string, unknown>;
+}): Promise<ScheduleAutomationJob> {
+  return mutateJson<ScheduleAutomationJob>("/api/schedules/automations", "POST", payload);
+}
+
+export async function cancelScheduleAutomationJob(jobId: string): Promise<{ cancelled: boolean }> {
+  return mutateJson<{ cancelled: boolean }>(
+    `/api/schedules/automations/${encodeURIComponent(jobId)}`,
+    "DELETE"
+  );
+}
+
+
+export interface UtteranceUpdateItem {
+  intentName: string;
+  utterances: string[];
+}
+
+export interface UtteranceUpdateResult {
+  updated: boolean;
+  matchedIntents: number;
+  addedUtterances: number;
+  message: string;
+  permissionError?: string;
+}
+
+export async function updateFlowUtterancesApi(
+  orgId: string,
+  flowId: string,
+  updates: UtteranceUpdateItem[]
+): Promise<UtteranceUpdateResult> {
+  return mutateJson<UtteranceUpdateResult>(
+    `/api/flows/${encodeURIComponent(flowId)}/utterances`,
+    "POST",
+    { orgId, updates }
+  );
+}
+
+export async function fetchRecordingJobs(
+  organizationId: string,
+  signal?: AbortSignal
+): Promise<import("./types").RecordingJobSummary[]> {
+  const result = await request<{ data: import("./types").RecordingJobSummary[] }>(
+    `/api/recording-jobs?orgId=${encodeURIComponent(organizationId)}`,
+    signal
+  );
+  return result.data;
+}
+
+export async function createRecordingJobApi(
+  organizationId: string,
+  payload: {
+    action: import("./types").RecordingJobAction;
+    startDate: string;
+    endDate: string;
+    includeScreenRecordings: boolean;
+    queueId?: string;
+  }
+): Promise<import("./types").RecordingJobSummary> {
+  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  if (memoryApiToken) headers.Authorization = `Bearer ${memoryApiToken}`;
+  const res = await fetch("/api/recording-jobs", {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ orgId: organizationId, ...payload })
+  });
+  const body = (await res.json().catch(() => ({}))) as {
+    data?: import("./types").RecordingJobSummary;
+    error?: { message?: string };
+  };
+  if (!res.ok || !body.data) {
+    throw new Error(body.error?.message ?? `Error creando Job (HTTP ${res.status})`);
+  }
+  return body.data;
+}
+
+export async function executeRecordingJobApi(
+  organizationId: string,
+  jobId: string
+): Promise<import("./types").RecordingJobSummary> {
+  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  if (memoryApiToken) headers.Authorization = `Bearer ${memoryApiToken}`;
+  const res = await fetch(`/api/recording-jobs/${encodeURIComponent(jobId)}/execute`, {
+    method: "PUT",
+    headers,
+    body: JSON.stringify({ orgId: organizationId })
+  });
+  const body = (await res.json().catch(() => ({}))) as {
+    data?: import("./types").RecordingJobSummary;
+    error?: { message?: string };
+  };
+  if (!res.ok || !body.data) {
+    throw new Error(body.error?.message ?? `Error ejecutando Job (HTTP ${res.status})`);
+  }
+  return body.data;
+}
+
+export async function cancelRecordingJobApi(organizationId: string, jobId: string): Promise<void> {
+  const headers: Record<string, string> = {};
+  if (memoryApiToken) headers.Authorization = `Bearer ${memoryApiToken}`;
+  const res = await fetch(
+    `/api/recording-jobs/${encodeURIComponent(jobId)}?orgId=${encodeURIComponent(organizationId)}`,
+    { method: "DELETE", headers }
+  );
+  if (!res.ok) {
+    const body = (await res.json().catch(() => ({}))) as ApiErrorBody;
+    throw new Error(body.error?.message ?? `Error cancelando Job (HTTP ${res.status})`);
+  }
+}
+
+export async function fetchFailedRecordingsApi(
+  organizationId: string,
+  jobId: string
+): Promise<Record<string, unknown>> {
+  const result = await request<{ data: Record<string, unknown> }>(
+    `/api/recording-jobs/${encodeURIComponent(jobId)}/failed?orgId=${encodeURIComponent(organizationId)}`
+  );
+  return result.data;
+}
+
+export async function fetchStorageUsageApi(
+  organizationId: string,
+  startDate?: string,
+  endDate?: string,
+  signal?: AbortSignal
+): Promise<import("./types").StorageUsageSummary> {
+  const params = new URLSearchParams({ orgId: organizationId });
+  if (startDate) params.set("startDate", startDate);
+  if (endDate) params.set("endDate", endDate);
+  const result = await request<{ data: import("./types").StorageUsageSummary }>(
+    `/api/recording-storage?${params.toString()}`,
+    signal
+  );
+  return result.data;
+}

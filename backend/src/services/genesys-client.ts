@@ -10,7 +10,7 @@ export interface GenesysAuthToken {
 }
 
 export interface GenesysRequestOptions {
-  method?: "GET" | "POST";
+  method?: "GET" | "POST" | "PUT" | "DELETE";
   body?: unknown;
   timeoutMs?: number;
   retryOn429?: boolean;
@@ -52,22 +52,11 @@ function combineSignals(timeoutMs: number, externalSignal?: AbortSignal): AbortS
   return externalSignal ? AbortSignal.any([timeoutSignal, externalSignal]) : timeoutSignal;
 }
 
-async function fetchNewToken(organizationId: string, cacheKey: string): Promise<GenesysAuthToken> {
-  const credentials = await getOrganizationCredentials(organizationId);
-  if (!credentials) {
-    throw new AppError(
-      "Esta organización no tiene credenciales OAuth configuradas para Genesys Cloud.",
-      400,
-      "GENESYS_CREDENTIALS_NOT_FOUND"
-    );
-  }
-  if (!isValidGenesysRegion(credentials.region)) {
-    throw new AppError(
-      `La región '${credentials.region}' no es un dominio válido de Genesys Cloud.`,
-      400,
-      "INVALID_GENESYS_REGION"
-    );
-  }
+async function fetchNewToken(
+  organizationId: string,
+  cacheKey: string,
+  credentials: { clientId: string; clientSecret: string; region: string }
+): Promise<GenesysAuthToken> {
 
   const basic = Buffer.from(`${credentials.clientId}:${credentials.clientSecret}`).toString("base64");
   const t0 = Date.now();
@@ -155,7 +144,7 @@ export async function getGenesysAuth(organizationId: string, forceRefresh = fals
     return existingPromise;
   }
 
-  const pending = fetchNewToken(organizationId, cacheKey).finally(() => {
+  const pending = fetchNewToken(organizationId, cacheKey, credentials).finally(() => {
     if (inFlightTokens.get(cacheKey) === pending) {
       inFlightTokens.delete(cacheKey);
     }

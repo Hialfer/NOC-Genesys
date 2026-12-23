@@ -50,8 +50,10 @@ const {
 
 const apiTokenInput = ref("");
 const openAlertsTick = ref(0);
+const bellBadgeDismissed = ref(false);
 
 function handleNotificationClick(): void {
+  bellBadgeDismissed.value = true;
   if (!globalView.value && selectedOrganization.value) {
     openAlertsTick.value++;
     return;
@@ -174,7 +176,7 @@ const sidebarStatuses = computed(() => {
             @click="handleNotificationClick"
           >
             <Bell :size="16" />
-            <span v-if="globalView ? globalAlertCount : activeAlerts.length">{{
+            <span v-if="!bellBadgeDismissed && (globalView ? globalAlertCount : activeAlerts.length)">{{
               globalView ? globalAlertCount : activeAlerts.length
             }}</span>
           </button>

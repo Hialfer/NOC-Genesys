@@ -214,6 +214,14 @@ export interface ConversationDiagnosis {
     error: string | null;
     items: ConversationRecording[];
   };
+  digitalTranscript?: Array<{
+    id: string;
+    timestamp: string | null;
+    sender: string;
+    senderType: string;
+    text: string;
+  }>;
+  participantAttributes?: Record<string, string>;
   rawAvailable: boolean;
 }
 
@@ -1403,6 +1411,160 @@ export async function diagnoseConversation(
     recordings
   });
 
+  const isDigitalMedia = mappedParticipants.some((p) =>
+    p.sessions.some((s) => {
+      const m = (s.mediaType ?? "").toLowerCase();
+      return m === "message" || m === "email" || m === "chat";
+    })
+  );
+
+  let digitalTranscript: ConversationDiagnosis["digitalTranscript"] = undefined;
+  let participantAttributes: Record<string, string> | undefined = undefined;
+  if (isDigitalMedia) {
+    const primaryDigital =
+      mappedParticipants
+        .flatMap((p) => p.sessions)
+        .find((s) => ["message", "email", "chat"].includes((s.mediaType ?? "").toLowerCase()))
+        ?.mediaType?.toLowerCase() ?? "message";
+
+    try {
+      if (primaryDigital === "message") {
+        const msgConv = await genesysRequest<{
+          participants?: Array<{
+            name?: string;
+            purpose?: string;
+            attributes?: Record<string, string>;
+            messages?: Array<{
+              id?: string;
+              messageTime?: string;
+              normalizedMessage?: { text?: string };
+              messageStatus?: string;
+              errorInfo?: { message?: string; code?: string };
+            }>;
+          }>;
+        }>(organizationId, `/api/v2/conversations/messages/${encodeURIComponent(conversationId)}`, {
+          timeoutMs: 10_000,
+          allowStatuses: [403, 404]
+        });
+        const items: NonNullable<ConversationDiagnosis["digitalTranscript"]> = [];
+        const attrs: Record<string, string> = {};
+        const rawMsgs: Array<{
+          messageId: string;
+          messageURI?: string;
+          messageTime: string | null;
+          sender: string;
+          senderType: string;
+        }> = [];
+        for (const p of msgConv.participants ?? []) {
+          if (p.attributes) {
+            for (const [k, v] of Object.entries(p.attributes)) {
+              if (typeof v === "string" && v.trim()) attrs[k] = v;
+            }
+          }
+          for (const m of p.messages ?? []) {
+            const msgAny = m as Record<string, unknown>;
+            const msgId = typeof msgAny.messageId === "string" ? msgAny.messageId : m.id;
+            const msgUri = typeof msgAny.messageURI === "string" ? msgAny.messageURI : undefined;
+            if (m.errorInfo?.message || m.messageStatus === "delivery-failed") {
+              pcapAnalysis.findings.push({
+                id: `digital-delivery-${p.purpose ?? "unknown"}-${rawMsgs.length}`,
+                category: "Desconexión",
+                severity: "Falla",
+                title: `Fallo de entrega en mensajería (${p.purpose ?? "participante"})`,
+                detail: m.errorInfo?.message ?? `Estado: ${m.messageStatus ?? "delivery-failed"}`,
+                recommendation: "Verifica la integración de mensajería (WhatsApp/SMS/Web) y el número o canal destino."
+              });
+            }
+            if (msgId) {
+              rawMsgs.push({
+                messageId: msgId,
+                messageURI: msgUri,
+                messageTime: m.messageTime ?? null,
+                sender: p.name ?? p.purpose ?? "Participante",
+                senderType: p.purpose ?? "unknown"
+              });
+            }
+          }
+        }
+        const toFetch = rawMsgs.slice(0, 30);
+        let msgIdx = 0;
+        const msgWorker = async () => {
+          while (msgIdx < toFetch.length) {
+            const entry = toFetch[msgIdx++];
+            if (!entry) continue;
+            try {
+              const path =
+                entry.messageURI ||
+                `/api/v2/conversations/messages/${encodeURIComponent(conversationId)}/messages/${encodeURIComponent(entry.messageId)}`;
+              const detail = await genesysRequest<{
+                textBody?: string;
+                normalizedMessage?: { text?: string };
+              }>(organizationId, path, { timeoutMs: 8_000, allowStatuses: [403, 404] });
+              const txt = (detail.textBody ?? detail.normalizedMessage?.text ?? "").trim();
+              if (txt) {
+                items.push({
+                  id: entry.messageId,
+                  timestamp: entry.messageTime,
+                  sender: entry.sender,
+                  senderType: entry.senderType,
+                  text: txt
+                });
+              }
+            } catch {
+              // Omitir mensaje si falla
+            }
+          }
+        };
+        await Promise.all(Array.from({ length: Math.min(6, toFetch.length) }, msgWorker));
+        items.sort((a, b) => (a.timestamp ?? "").localeCompare(b.timestamp ?? ""));
+        if (items.length) digitalTranscript = items;
+        if (Object.keys(attrs).length) participantAttributes = attrs;
+      } else if (primaryDigital === "email") {
+        const emailRes = await genesysRequest<{
+          entities?: Array<{
+            id?: string;
+            time?: string;
+            from?: { name?: string; email?: string };
+            subject?: string;
+            textBody?: string;
+          }>;
+        }>(organizationId, `/api/v2/conversations/emails/${encodeURIComponent(conversationId)}/messages`, {
+          timeoutMs: 10_000,
+          allowStatuses: [403, 404]
+        });
+        const items = (emailRes.entities ?? [])
+          .filter((e) => e.textBody || e.subject)
+          .map((e, i) => ({
+            id: e.id ?? `${i}`,
+            timestamp: e.time ?? null,
+            sender: e.from?.name || e.from?.email || "Remitente",
+            senderType: "email",
+            text: [e.subject ? `Asunto: ${e.subject}` : "", e.textBody ?? ""].filter(Boolean).join("\n")
+          }));
+        if (items.length) digitalTranscript = items;
+      }
+    } catch {
+      // Ignorar si no hay permisos para transcripción digital
+    }
+
+    for (const p of mappedParticipants) {
+      for (const s of p.sessions) {
+        for (const seg of s.segments) {
+          if (seg.disconnectType === "error" || seg.disconnectType === "system") {
+            pcapAnalysis.findings.push({
+              id: `digital-disconnect-${p.name}-${seg.segmentType}`,
+              category: "Desconexión",
+              severity: "Falla",
+              title: `Desconexión anómala en medio digital (${seg.disconnectType})`,
+              detail: `Participante ${p.name} (${p.type}) en segmento ${seg.segmentType}.`,
+              recommendation: "Revisa el flujo Architect o la integración digital asociada a esta sesión."
+            });
+          }
+        }
+      }
+    }
+  }
+
   return {
     conversationId,
     source: "Genesys Cloud",
@@ -1423,6 +1585,8 @@ export async function diagnoseConversation(
     sipTrace,
     pcapAnalysis,
     recordings,
+    digitalTranscript,
+    participantAttributes,
     rawAvailable: true
   };
 }

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, ref } from "vue";
 import {
   Activity,
   AlertTriangle,
@@ -26,6 +26,17 @@ const props = defineProps<{
 const emit = defineEmits<{
   navigate: [tab: string];
 }>();
+
+const queueFilterMode = ref<"active" | "critical">("active");
+
+const displayedQueues = computed(() => {
+  if (queueFilterMode.value === "critical") {
+    return props.snapshot.criticalQueues.filter(
+      (queue) => queue.waiting > 0 || queue.interactingAgents > 0
+    );
+  }
+  return props.snapshot.criticalQueues;
+});
 
 const agentsTotal = computed(() => {
   const agents = props.snapshot.summary.agents;
@@ -340,6 +351,13 @@ const alertsStatus = computed<ServiceStatus>(() => {
           <span class="bar-violet" :style="{ width: agentsTotal ? `${(snapshot.summary.agents.acw / agentsTotal) * 100}%` : '0%' }"></span>
         </div>
         <div
+          v-if="snapshot.summary.agents.onCall > 0 && ((snapshot.summary.inboundRealTimeCalls ?? 0) + (snapshot.summary.outboundRealTimeCalls ?? 0)) === 0"
+          class="agent-routing-note"
+          role="status"
+        >
+          {{ snapshot.summary.agents.onCall }} agente(s) en INTERACTING/COMMUNICATING sin llamadas de voz activas: probable atención en medio digital (chat, WhatsApp/mensajería, email o callback).
+        </div>
+        <div
           v-if="snapshot.summary.agents.interactingOffline > 0"
           class="agent-routing-note"
           role="status"
@@ -376,17 +394,101 @@ const alertsStatus = computed<ServiceStatus>(() => {
     </article>
   </div>
   <article class="panel table-panel full-panel">
-    <div class="panel-heading"><div><span class="eyebrow">COLAS · DIAGNÓSTICO RÁPIDO</span><h3>Colas críticas</h3></div><Headphones :size="18" /></div>
+    <div class="panel-heading">
+      <div>
+        <span class="eyebrow">COLAS · DIAGNÓSTICO RÁPIDO</span>
+        <h3>{{ queueFilterMode === "active" ? "Colas con actividad en tiempo real" : "Colas críticas" }}</h3>
+      </div>
+      <div class="panel-heading-actions">
+        <div class="queue-filter-toggle" role="group" aria-label="Filtro de colas">
+          <button
+            type="button"
+            class="queue-filter-btn"
+            :class="{ active: queueFilterMode === 'active' }"
+            @click="queueFilterMode = 'active'"
+          >
+            Con actividad ({{ snapshot.criticalQueues.length }})
+          </button>
+          <button
+            type="button"
+            class="queue-filter-btn"
+            :class="{ active: queueFilterMode === 'critical' }"
+            @click="queueFilterMode = 'critical'"
+          >
+            Críticas ({{ snapshot.criticalQueues.filter((q) => q.waiting > 0 || q.interactingAgents > 0).length }})
+          </button>
+        </div>
+        <Headphones :size="18" />
+      </div>
+    </div>
+    <div v-if="snapshot.availability.queueObservations" class="genesys-queue-summary" aria-label="Resumen en tiempo real de colas">
+      <div class="gqs-item">
+        <span class="gqs-label">Waiting</span>
+        <div class="gqs-value-row">
+          <strong>{{ snapshot.summary.waitingInteractions }}</strong>
+          <span class="gqs-sub"><PhoneCall :size="12" /> {{ snapshot.summary.waitingInteractions }}</span>
+        </div>
+      </div>
+      <div class="gqs-item">
+        <span class="gqs-label">Interactions</span>
+        <div class="gqs-value-row">
+          <strong>{{ snapshot.summary.interactingCalls }}</strong>
+          <span class="gqs-sub"><PhoneCall :size="12" /> {{ snapshot.summary.interactingCalls }}</span>
+        </div>
+      </div>
+      <div class="gqs-item">
+        <span class="gqs-label">Service Level % <small>Día</small></span>
+        <div class="gqs-value-row">
+          <strong :class="{ 'gqs-sla-warn': snapshot.summary.slaPercent !== null && snapshot.summary.slaPercent < 80 }">
+            {{ snapshot.summary.slaPercent === null ? "—" : `${snapshot.summary.slaPercent}%` }}
+          </strong>
+        </div>
+      </div>
+      <div class="gqs-item">
+        <span class="gqs-label">On Queue</span>
+        <div class="gqs-value-row"><strong>{{ snapshot.summary.agents.onQueue }}</strong></div>
+      </div>
+      <div class="gqs-item">
+        <span class="gqs-label">Off Queue</span>
+        <div class="gqs-value-row"><strong>{{ snapshot.summary.agents.offQueue }}</strong></div>
+      </div>
+      <div class="gqs-item">
+        <span class="gqs-label">Interacting</span>
+        <div class="gqs-value-row"><strong>{{ snapshot.summary.agents.onCall }}</strong></div>
+      </div>
+      <div class="gqs-item">
+        <span class="gqs-label">Idle</span>
+        <div class="gqs-value-row"><strong>{{ snapshot.summary.agents.available }}</strong></div>
+      </div>
+      <div class="gqs-item">
+        <span class="gqs-label">Pausa / ACW</span>
+        <div class="gqs-value-row"><strong>{{ snapshot.summary.agents.onBreak }} / {{ snapshot.summary.agents.acw }}</strong></div>
+      </div>
+    </div>
     <div v-if="!snapshot.availability.queueObservations" class="table-message">{{ snapshot.availability.queueObservationsForbidden ? "Sin permisos OAuth para consultar observaciones de colas." : "Sin datos de observaciones de colas." }}</div>
-    <div v-else-if="!snapshot.criticalQueues.length" class="table-message">No hay colas críticas reportadas.</div>
+    <div v-else-if="!displayedQueues.length" class="table-message">
+      {{ queueFilterMode === "critical" ? "No hay colas críticas reportadas." : "No hay colas con actividad en tiempo real." }}
+    </div>
     <div v-else class="data-table critical-queues-table">
-      <div class="table-head"><span>Cola</span><span>Esperando</span><span>EWT</span><span>SLA</span><span>Agentes disponible / llamada / pausa / ACW</span></div>
-      <div v-for="queue in snapshot.criticalQueues" :key="queue.queueId" class="table-row">
+      <div class="table-head">
+        <span>Cola</span>
+        <span>Esperando</span>
+        <span>EWT</span>
+        <span>SLA</span>
+        <span>Disponible</span>
+        <span>Llamada</span>
+        <span>Pausa</span>
+        <span>ACW</span>
+      </div>
+      <div v-for="queue in displayedQueues" :key="queue.queueId" class="table-row">
         <strong>{{ queue.name }}</strong>
         <span>{{ queue.waiting }}</span>
         <span>{{ formatWait(queue.longestWaitingSeconds) }}</span>
         <span>{{ queue.slaPercent === null ? "Sin datos" : `${queue.slaPercent}%` }}</span>
-        <span>{{ queue.availableAgents }} / {{ queue.interactingAgents }} / {{ queue.onBreakAgents }} / {{ queue.acwAgents }}</span>
+        <span>{{ queue.availableAgents }}</span>
+        <span>{{ queue.interactingAgents }}</span>
+        <span>{{ queue.onBreakAgents }}</span>
+        <span>{{ queue.acwAgents }}</span>
       </div>
     </div>
   </article>

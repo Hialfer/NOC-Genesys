@@ -43,6 +43,7 @@ export interface WallboardCard {
     onQueue: number;
     offQueue: number;
     interactingOffline: number;
+    notResponding?: number;
   };
   mosAverage: number | null;
   latencyMs: number | null;
@@ -208,7 +209,8 @@ export async function getWallboardCards(force = false): Promise<{ cards: Wallboa
             acw: 0,
             onQueue: 0,
             offQueue: 0,
-            interactingOffline: 0
+            interactingOffline: 0,
+            notResponding: 0
           },
           mosAverage: null,
           latencyMs: null,

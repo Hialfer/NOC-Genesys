@@ -333,7 +333,17 @@ function formatDateShort(iso: string | null): string {
         <div><span>Token / vigencia</span><strong>{{ dataActions.platformHealth.oauthExpiresInSeconds === null ? "Sin datos" : `${Math.round(dataActions.platformHealth.oauthExpiresInSeconds / 60)} min` }}</strong></div>
         <div><span>Latencia inventario</span><strong>{{ dataActions.platformHealth.inventoryLatencyMs }} ms</strong></div>
       </div>
-      <div class="http-health-grid">
+      <div
+        v-if="
+          (dataActions.platformHealth.http429 ?? 0) > 0 ||
+          (dataActions.platformHealth.http500 ?? 0) > 0 ||
+          (dataActions.platformHealth.http502 ?? 0) > 0 ||
+          (dataActions.platformHealth.http503 ?? 0) > 0 ||
+          (dataActions.platformHealth.http504 ?? 0) > 0 ||
+          (dataActions.platformHealth.timeoutCount ?? 0) > 0
+        "
+        class="http-health-grid"
+      >
         <div><span>429 Throttling (NOC)</span><strong>{{ dataActions.platformHealth.http429 === null ? "Sin datos" : dataActions.platformHealth.http429 }}</strong></div>
         <div><span>500 Internal (NOC)</span><strong>{{ dataActions.platformHealth.http500 === null ? "Sin datos" : dataActions.platformHealth.http500 }}</strong></div>
         <div><span>502 Bad Gateway</span><strong>{{ dataActions.platformHealth.http502 === null ? "Sin datos" : dataActions.platformHealth.http502 }}</strong></div>
